@@ -4,6 +4,7 @@ import {
   BOT_STRENGTH,
   detect,
   type Analysis,
+  type BotMove,
   type Color,
   type GameEndReason,
   type GameEvent,
@@ -36,7 +37,7 @@ import { loadAttemptToleranceCp, loadKeyMomentThresholds } from "./config.ts";
 import { outcomeOf } from "./outcome.ts";
 import { toPgn } from "./pgn.ts";
 import { isValidStrength, STRENGTH_RANGE_MESSAGE } from "./strength.ts";
-import type { GameSource, GameStore, StoredGame, UsageEvent, UsageLedger } from "./store.ts";
+import type { GameSource, GameStore, OpsEventLog, StoredGame, UsageEvent, UsageLedger } from "./store.ts";
 
 /** An error with the HTTP status the contract gives it (400, 404, 409, 503). */
 export class GameError extends Error {
@@ -79,6 +80,17 @@ export interface GameManagerOptions {
    * logged and the game goes on.
    */
   ledger?: UsageLedger;
+  /**
+   * The stored ops events (#82, FR-31). The manager records explorer.unreachable there: at most
+   * once per game, when a bot move falls back to the engine because the explorer was unavailable
+   * or its lookup failed. Without it nothing is recorded. A failed write is logged and the game goes on.
+   */
+  opsLog?: OpsEventLog;
+  /**
+   * True when the bot uses the real opening explorer (LICHESS_TOKEN set). False (the default) means
+   * the no-token stub, whose "unavailable" is configuration, not an outage: no explorer.unreachable.
+   */
+  explorerConfigured?: boolean;
 }
 
 export interface GameManager {
@@ -410,6 +422,9 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
   const now = opts.now ?? (() => new Date());
   const log = opts.log ?? SILENT_LOG;
   const ledger = opts.ledger;
+  const opsLog = opts.explorerConfigured ? opts.opsLog : undefined;
+  /** Games that already have an explorer.unreachable this process (#82: one per game is enough). */
+  const explorerReported = new Set<string>();
   const games = new Map<string, Game>();
   /** Set by close() (shutdown): nothing more is saved, late results are dropped. */
   let closed = false;
@@ -741,6 +756,23 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       ledger.recordUsage(row);
     } catch (err) {
       log.warn({ gameId: g.id, kind: e.kind, err }, "could not record usage");
+    }
+  }
+
+  /**
+   * explorer.unreachable (#82, FR-31): the bot fell back to the engine because the explorer was
+   * unavailable or the lookup failed. Once per game; not with the no-token stub (opsLog unset then).
+   * A write failure is logged and never breaks the game.
+   */
+  function noteExplorerFallback(g: Game, botMove: BotMove): void {
+    if (!opsLog || closed || explorerReported.has(g.id)) return;
+    if (botMove.source !== "engine") return;
+    if (botMove.fallbackReason !== "unavailable" && botMove.fallbackReason !== "lookup_failed") return;
+    explorerReported.add(g.id);
+    try {
+      opsLog.recordOpsEvent({ at: now().toISOString(), source: g.source, code: "explorer.unreachable", commit: null });
+    } catch (err) {
+      log.warn({ gameId: g.id, code: "explorer.unreachable", err }, "could not record ops event");
     }
   }
 
@@ -1209,6 +1241,8 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
     const pending: Promise<void> = bot.chooseMove(fen, { strength: g.strength }).then(
       (botMove) => {
         const ms = Math.round(performance.now() - t0);
+        // The lookup happened whether or not the move is still wanted: the outage is real.
+        noteExplorerFallback(g, botMove);
         if (stale()) {
           log.info({ gameId: g.id, uci: botMove.uci, ms }, "bot move discarded: game changed while it was thinking");
           return;

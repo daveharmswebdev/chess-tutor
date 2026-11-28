@@ -78,7 +78,38 @@ export interface UsageLedger {
   gamesStartedBetween(fromIso: string, toIso: string): Record<GameSource, number>;
 }
 
-export type SqliteGameStore = GameStore & UsageLedger;
+/**
+ * An event stored for GET /ops/events (schema v6; #82: FR-31, NFR-15). Only the two codes that
+ * are not derived from the usage ledger (tutor.reply and tutor.failed come from usage_events).
+ * Codes, a commit hash and the game's source only: no free text.
+ */
+export type StoredOpsEvent = { at: string; source: GameSource } & (
+  | { code: "deploy.live"; commit: string }
+  | { code: "explorer.unreachable"; commit: null }
+);
+
+/** The stored ops events (IR-7): survive restarts; read by /ops/events. */
+export interface OpsEventLog {
+  /** Appends a row; synchronous like save(). */
+  recordOpsEvent(event: StoredOpsEvent): void;
+  /** Rows with from <= at < to (ISO strings), oldest first (ties in insertion order). */
+  opsEventsBetween(fromIso: string, toIso: string): StoredOpsEvent[];
+  /** The commit of the most recently stored deploy.live, or null when there is none. */
+  latestDeployCommit(): string | null;
+}
+
+/** True when a store also keeps the ops events (the SQLite store does). */
+export function isOpsEventLog(value: unknown): value is OpsEventLog {
+  const v = value as Partial<OpsEventLog> | null;
+  return (
+    !!v &&
+    typeof v.recordOpsEvent === "function" &&
+    typeof v.opsEventsBetween === "function" &&
+    typeof v.latestDeployCommit === "function"
+  );
+}
+
+export type SqliteGameStore = GameStore & UsageLedger & OpsEventLog;
 
 /** True when a store also keeps the usage ledger (the SQLite store does). */
 export function isUsageLedger(value: unknown): value is UsageLedger {
@@ -106,7 +137,7 @@ export function resolveDbPath(env: Record<string, string | undefined>): string {
   return path === undefined || path === "" ? DEFAULT_DB_PATH : path;
 }
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /**
  * SQLite game store (node:sqlite, one connection). Writes are synchronous: when save()
@@ -125,6 +156,9 @@ export const SCHEMA_VERSION = 5;
  *      (#9). Created with CREATE TABLE IF NOT EXISTS; v3 games are untouched.
  *   5  adds `strength` (INTEGER, the bot's strength for the game; #84, FR-1, NFR-14), written on
  *      insert only. Migrated by ALTER TABLE; older rows (NULL) read back as BOT_STRENGTH.default.
+ *   6  adds `ops_events` (#82: FR-31, NFR-15): one row per deploy.live and explorer.unreachable
+ *      (at, code, source, commit), indexed on `at`. The code is CHECKed against those two; there is
+ *      no free-text column. Created with CREATE TABLE IF NOT EXISTS; v5 data is untouched.
  * Tutor notes (#53, FR-25, FR-5) live in `state` (its `notes` array, [] when absent) and in the
  * PGN as {...} comments; no separate table and no schema change.
  * A database with a newer version than this code knows is refused.
@@ -154,6 +188,9 @@ export function createSqliteGameStore(path: string): SqliteGameStore {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const selectUsage = db.prepare("SELECT * FROM usage_events WHERE at >= ? AND at < ? ORDER BY at, id");
+  const insertOps = db.prepare(`INSERT INTO ops_events (at, code, source, "commit") VALUES (?, ?, ?, ?)`);
+  const selectOps = db.prepare("SELECT * FROM ops_events WHERE at >= ? AND at < ? ORDER BY at, id");
+  const selectLatestDeploy = db.prepare(`SELECT "commit" FROM ops_events WHERE code = 'deploy.live' ORDER BY id DESC LIMIT 1`);
   const countStarted = db.prepare("SELECT source, COUNT(*) AS n FROM games WHERE created_at >= ? AND created_at < ? GROUP BY source");
 
   return {
@@ -191,6 +228,16 @@ export function createSqliteGameStore(path: string): SqliteGameStore {
       const counts: Record<GameSource, number> = { player: 0, demo: 0 };
       for (const r of countStarted.all(fromIso, toIso)) counts[r["source"] === "demo" ? "demo" : "player"] += Number(r["n"]);
       return counts;
+    },
+    recordOpsEvent(e) {
+      insertOps.run(e.at, e.code, e.source, e.code === "deploy.live" ? e.commit : null);
+    },
+    opsEventsBetween(fromIso, toIso) {
+      return selectOps.all(fromIso, toIso).flatMap(opsFromRow);
+    },
+    latestDeployCommit() {
+      const c = selectLatestDeploy.get()?.["commit"];
+      return typeof c === "string" && c !== "" ? c : null;
     },
     close() {
       db.close();
@@ -238,6 +285,18 @@ function usageFromRow(row: Record<string, unknown>): UsageEvent {
     cacheCreationInputTokens: Number(row["cache_creation_input_tokens"]),
     model: nullable(row["model"]),
   };
+}
+
+/** A stored row as an event; a row that is not one of the two shapes is skipped. */
+function opsFromRow(row: Record<string, unknown>): StoredOpsEvent[] {
+  const at = String(row["at"]);
+  const source: GameSource = row["source"] === "demo" ? "demo" : "player";
+  const commit = row["commit"];
+  if (row["code"] === "deploy.live" && typeof commit === "string" && commit !== "") {
+    return [{ at, source, code: "deploy.live", commit }];
+  }
+  if (row["code"] === "explorer.unreachable") return [{ at, source, code: "explorer.unreachable", commit: null }];
+  return [];
 }
 
 function migrate(db: DatabaseSync): void {
@@ -289,6 +348,17 @@ function migrate(db: DatabaseSync): void {
     db.exec("CREATE INDEX IF NOT EXISTS usage_events_at ON usage_events (at)");
     // Version 5 (#84, FR-1): the bot's strength per game; older rows stay NULL (the default).
     if (!columns.includes("strength")) db.exec("ALTER TABLE games ADD COLUMN strength INTEGER");
+    // Version 6 (#82, FR-31): the ops events not derived from the ledger. Codes and IDs only (NFR-15).
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS ops_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at TEXT NOT NULL,
+        code TEXT NOT NULL CHECK (code IN ('deploy.live', 'explorer.unreachable')),
+        source TEXT NOT NULL CHECK (source IN ('player', 'demo')),
+        "commit" TEXT
+      )
+    `);
+    db.exec("CREATE INDEX IF NOT EXISTS ops_events_at ON ops_events (at)");
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec("COMMIT");
   } catch (err) {

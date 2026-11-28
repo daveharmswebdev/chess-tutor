@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from "fastify";
 import type { ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { relative, sep } from "node:path";
@@ -10,8 +10,18 @@ import type { HealthProbe } from "./health.ts";
 import { isValidStrength, STRENGTH_RANGE_MESSAGE } from "./strength.ts";
 import { checkWebDist, isApiPath } from "./static.ts";
 import { loadPricing } from "./config.ts";
+import { lichessTokenSet } from "./explorer-env.ts";
+import { runningCommit } from "./health.ts";
+import { opsEventsFromStore, recordDeployLive } from "./ops-events.ts";
 import { dailyStatsFromLedger, parseStatsDate, type Pricing } from "./stats.ts";
-import { isUsageLedger, type GameSource, type GameStore, type UsageLedger } from "./store.ts";
+import {
+  isOpsEventLog,
+  isUsageLedger,
+  type GameSource,
+  type GameStore,
+  type OpsEventLog,
+  type UsageLedger,
+} from "./store.ts";
 
 export type { CoachingDeps } from "./coaching.ts";
 
@@ -52,6 +62,23 @@ export interface ServerDeps {
   ledger?: UsageLedger;
   /** Prices per model for the stats' spendUsd. Default: config/models.json pricingPerMTok, read on first use. */
   pricing?: Pricing;
+  /**
+   * The stored ops events (#82, FR-31): deploy.live and explorer.unreachable. Default: `store`,
+   * when it keeps them (the SQLite store does). Without them nothing is recorded and
+   * /ops/events answers 503.
+   */
+  opsLog?: OpsEventLog;
+  /**
+   * The commit this process runs (deploy.live at startup, #82). Default: runningCommit()
+   * (RENDER_GIT_COMMIT, the same value /api/health reports). Null: unknown, nothing recorded.
+   */
+  commit?: string | null;
+  /**
+   * True when the bot plays with the no-token explorer stub, so its "unavailable" fallbacks are
+   * configuration, not an outage (no explorer.unreachable). Default: from LICHESS_TOKEN's presence
+   * (lichessTokenSet, the same rule createBotExplorer uses).
+   */
+  engineOnly?: boolean;
 }
 
 export const DEMO_TOKEN_HEADER = "x-demo-token";
@@ -129,7 +156,11 @@ function sseMessage(event: GameEvent): string {
 export function buildServer(deps: ServerDeps): { app: FastifyInstance; games: GameManager } {
   const app = Fastify({ logger: deps.logger ?? false });
   const ledger = deps.ledger ?? (isUsageLedger(deps.store) ? deps.store : undefined);
+  const opsLog = deps.opsLog ?? (isOpsEventLog(deps.store) ? deps.store : undefined);
   const now = deps.now ?? (() => new Date());
+  const engineOnly = deps.engineOnly ?? !lichessTokenSet(process.env["LICHESS_TOKEN"]);
+  // deploy.live (#82, FR-31): once per new commit, before any game is loaded or served.
+  if (opsLog) recordDeployLive(opsLog, deps.commit !== undefined ? deps.commit : runningCommit(), now(), app.log);
   const games = createGameManager({
     bot: deps.bot,
     store: deps.store,
@@ -137,6 +168,8 @@ export function buildServer(deps: ServerDeps): { app: FastifyInstance; games: Ga
     ...(deps.newId ? { newId: deps.newId } : {}),
     ...(deps.now ? { now: deps.now } : {}),
     ...(ledger ? { ledger } : {}),
+    ...(opsLog ? { opsLog } : {}),
+    explorerConfigured: !engineOnly,
     log: app.log,
   });
   const streams = new Set<ServerResponse>();
@@ -203,13 +236,39 @@ export function buildServer(deps: ServerDeps): { app: FastifyInstance; games: Ga
   const opsToken = deps.opsStatsToken?.trim() ?? "";
   let pricing: Pricing | undefined = deps.pricing;
   const warnedModels = new Set<string | null>();
-  app.get("/ops/daily-stats", async (request, reply) => {
-    if (opsToken === "") return reply.status(404).send(apiError(`no route ${request.method} ${request.url}`));
+  /**
+   * The shared gate of the /ops routes (IR-10): 404 when OPS_STATS_TOKEN is off, 401 for a missing
+   * or wrong bearer (constant time), 400 for a malformed or future date. Returns the UTC day, or
+   * null once the error reply is sent.
+   */
+  function opsGate(request: FastifyRequest, reply: FastifyReply): { date: string } | null {
+    if (opsToken === "") {
+      void reply.status(404).send(apiError(`no route ${request.method} ${request.url}`));
+      return null;
+    }
     if (!bearerMatches(opsToken, request.headers.authorization)) {
-      return reply.status(401).send(apiError("a valid bearer token is required"));
+      void reply.status(401).send(apiError("a valid bearer token is required"));
+      return null;
     }
     const parsed = parseStatsDate((request.query as Record<string, unknown> | undefined)?.["date"], now());
-    if ("error" in parsed) return reply.status(400).send(apiError(parsed.error));
+    if ("error" in parsed) {
+      void reply.status(400).send(apiError(parsed.error));
+      return null;
+    }
+    return parsed;
+  }
+
+  // One UTC day's events from the fixed code list for the ops dashboard (#82: FR-31, NFR-15).
+  app.get("/ops/events", async (request, reply) => {
+    const parsed = opsGate(request, reply);
+    if (!parsed) return reply;
+    if (!ledger || !opsLog) return reply.status(503).send(apiError("the ops event store is not configured"));
+    return reply.status(200).send(opsEventsFromStore(ledger, opsLog, { date: parsed.date, now: now() }));
+  });
+
+  app.get("/ops/daily-stats", async (request, reply) => {
+    const parsed = opsGate(request, reply);
+    if (!parsed) return reply;
     if (!ledger) return reply.status(503).send(apiError("the usage ledger is not configured"));
     pricing ??= loadPricing();
     return reply.status(200).send(
