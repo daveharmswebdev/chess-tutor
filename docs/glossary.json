@@ -55,6 +55,7 @@
     { "id": "NFR-16", "group": "Client dashboard", "label": "Every change comes with a plain note, and every outage gets a write-up" },
 
     { "id": "FR-26", "excluded": "Plumbing: lets the dashboard confirm the live version." },
+    { "id": "NFR-17", "excluded": "Developer-only: what the private logs may contain. They are never shown to the client; NFR-15 covers the dashboard." },
     { "id": "NFR-18", "excluded": "Internal process: how this list is kept current." }
   ],
   "events": [
