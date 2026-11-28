@@ -27,7 +27,8 @@ export default defineConfig({
       command: "node --experimental-strip-types --disable-warning=ExperimentalWarning e2e/fake-tutor/main.ts",
       url: `${FAKE_TUTOR_URL}/health`,
       env: { FAKE_ANTHROPIC_PORT: String(FAKE_TUTOR_PORT) },
-      reuseExistingServer: !ci,
+      // Never reuse: a server already on this port would not have the fake env (review 117).
+      reuseExistingServer: false,
       timeout: 30_000,
     },
     {
@@ -43,7 +44,8 @@ export default defineConfig({
         ANTHROPIC_AUTH_TOKEN: "",
         ANTHROPIC_BASE_URL: FAKE_TUTOR_URL,
       },
-      reuseExistingServer: !ci,
+      // Never reuse: a running dev server may hold a real ANTHROPIC_API_KEY and would get tutor traffic (review 117).
+      reuseExistingServer: false,
       timeout: 60_000,
       stdout: "pipe",
     },
