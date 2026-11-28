@@ -4,6 +4,7 @@ export type {
   Color,
   Continuations,
   DetectorInput,
+  DetectorMeasurement,
   ExchangeCapture,
   ExchangePiece,
   ExchangeResult,
@@ -14,7 +15,7 @@ export type {
   RepertoireLineInput,
   Score,
 } from "./types.ts";
-export { detect } from "./detector.ts";
+export { detect, detectWithMeasurement } from "./detector.ts";
 export { buildRepertoire } from "./repertoire.ts";
 export { parseRepertoirePgn } from "./repertoire-pgn.ts";
 export { MATE_CP, scoreToCp } from "./score.ts";

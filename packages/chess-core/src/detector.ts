@@ -1,13 +1,25 @@
 import { Chess } from "chess.js";
 import { playUci, sanOf } from "./moves.ts";
 import { MATE_CP, scoreToCp } from "./score.ts";
-import type { Color, DetectorInput, KeyMoment, Score } from "./types.ts";
+import type { Color, DetectorInput, DetectorMeasurement, KeyMoment, Score } from "./types.ts";
 
 /**
  * Decides whether the move just played is a key moment (FR-6) or not (FR-7: null).
  * Pure: no I/O. Throws when `move` is not legal in `fenBefore` (a caller bug).
  */
 export function detect(input: DetectorInput): KeyMoment | null {
+  return detectWithMeasurement(input).moment;
+}
+
+/**
+ * The same decision as `detect` (FR-6, FR-7), plus the detector's own measured loss for
+ * the mover (#106). `lossCp` is a measurement for logging near misses, not a key moment:
+ * it is `max(0, bestEval - playedEval)` in centipawns from the mover's point of view, for
+ * player and opponent moves alike, and null only when no loss could be computed (no
+ * analysis of fenBefore, or no evaluation of a live position). Computed here, in one place,
+ * so callers never recompute it (FR-10). Pure: no I/O. Throws like `detect`.
+ */
+export function detectWithMeasurement(input: DetectorInput): DetectorMeasurement {
   const { before, after, thresholds, playerColor } = input;
 
   const board = new Chess(input.fenBefore);
@@ -16,7 +28,7 @@ export function detect(input: DetectorInput): KeyMoment | null {
   const afterFen = board.fen();
 
   const bestLine = before.lines[0];
-  if (!bestLine) return null;
+  if (!bestLine) return { moment: null, lossCp: null };
   const bestEval = scoreToCp(bestLine.score, mover, mover);
 
   // playedEval: if the move is one of before's multi-PV lines, use that line's score
@@ -37,7 +49,7 @@ export function detect(input: DetectorInput): KeyMoment | null {
   } else if (board.isGameOver()) {
     playedEval = 0; // stalemate or another draw
   } else {
-    return null; // no evaluation of a live position: nothing can be claimed
+    return { moment: null, lossCp: null }; // no evaluation of a live position: nothing can be claimed
   }
 
   const loss = Math.max(0, bestEval - playedEval);
@@ -51,41 +63,43 @@ export function detect(input: DetectorInput): KeyMoment | null {
     Math.sign(bestEval) === Math.sign(playedEval);
 
   if (mover === playerColor) {
-    if (decidedMate) return null;
+    if (decidedMate) return { moment: null, lossCp: loss };
     // Still clearly winning after the move (#16): stay quiet, unless the best move was
     // a forced mate for the player and the played move does not keep one.
     const keptMate =
       (playedScore !== null && playedScore.kind === "mate" && playedEval > 0) || board.isCheckmate();
     const missedMate = bestLine.score.kind === "mate" && bestEval > 0 && !keptMate;
-    if (playedEval > thresholds.stillWinningCp && !missedMate) return null;
+    if (playedEval > thresholds.stillWinningCp && !missedMate) return { moment: null, lossCp: loss };
     const best = sanOf(input.fenBefore, before.bestMove);
     if (bestEval >= thresholds.missedWinCp && playedEval >= 0 && loss >= thresholds.missedWinCp) {
-      return { kind: "missed_win", played: played.san, best, gainCp: loss };
+      return { moment: { kind: "missed_win", played: played.san, best, gainCp: loss }, lossCp: loss };
     }
     if (loss >= thresholds.blunderCp) {
-      return { kind: "player_blunder", played: played.san, cpLoss: loss, best };
+      return { moment: { kind: "player_blunder", played: played.san, cpLoss: loss, best }, lossCp: loss };
     }
-    return null;
+    return { moment: null, lossCp: loss };
   }
 
   // Opponent move. A finished game has no refutation to show.
   if (!decidedMate && loss >= thresholds.punishCp && afterLine) {
-    return {
+    const moment: KeyMoment = {
       kind: "punish_opponent",
       opponentMove: played.san,
       refutation: sanOf(afterFen, after.bestMove),
       gainCp: loss,
     };
+    return { moment, lossCp: loss };
   }
 
   const book = input.repertoire?.continuations(input.history, playerColor) ?? null;
   if (book && book.moves.length > 0 && !book.moves.some((m) => m.uci === input.move)) {
-    return {
+    const moment: KeyMoment = {
       kind: "opponent_left_book",
       line: book.line,
       expected: book.moves.map((m) => m.san),
       played: played.san,
     };
+    return { moment, lossCp: loss };
   }
-  return null;
+  return { moment: null, lossCp: loss };
 }

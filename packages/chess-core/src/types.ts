@@ -82,6 +82,19 @@ export interface DetectorInput {
 }
 
 /**
+ * Result of `detectWithMeasurement` (#106: FR-6, FR-7, FR-10). `moment` is exactly what
+ * `detect` returns. `lossCp` is the detector's measured loss for the mover, in centipawns
+ * from the mover's point of view (never negative; mate scores as `scoreToCp` gives them),
+ * for player and opponent moves. It is a measurement for logging, not a key moment, and
+ * is null when no loss could be computed (no analysis of the position before the move, or
+ * no evaluation of a live position after it).
+ */
+export interface DetectorMeasurement {
+  moment: KeyMoment | null;
+  lossCp: number | null;
+}
+
+/**
  * Exchange on a square (#44: FR-21, FR-10, FR-23). Contract shared by chess-core's pure
  * `exchangeOnSquare(fen: string, square: string): ExchangeResult` (no engine search) and the
  * tutor's `exchange_on_square(fen, square)` tool, whose result is this object as JSON.
