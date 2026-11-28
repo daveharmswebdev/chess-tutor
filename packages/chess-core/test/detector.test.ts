@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildRepertoire,
   detect,
+  detectWithMeasurement,
   scoreToCp,
   type Analysis,
   type DetectorInput,
@@ -455,6 +456,82 @@ describe("detect", () => {
       const text = readFileSync(join(srcDir, f), "utf8");
       expect(text, f).not.toMatch(/\b150\b/);
     }
+  });
+});
+
+describe("detectWithMeasurement (#106: FR-6, FR-7, FR-10)", () => {
+  const byName = (name: string): Case => {
+    const c = cases.find((x) => x.name === name);
+    if (!c) throw new Error(`no case ${name}`);
+    return c;
+  };
+
+  it("a quiet player move below blunderCp: moment null, lossCp = bestEval - playedEval", () => {
+    const m = detectWithMeasurement(input(byName("player_blunder does not fire one below blunderCp")));
+    expect(m).toEqual({ moment: null, lossCp: 30 - -119 });
+  });
+
+  it("a quiet Black player move below blunderCp, from the mover's point of view", () => {
+    const m = detectWithMeasurement(input(byName("Black one below blunderCp is silent")));
+    expect(m).toEqual({ moment: null, lossCp: 179 - 30 });
+  });
+
+  it("a quiet opponent (bot) move below punishCp: moment null and its lossCp", () => {
+    const m = detectWithMeasurement(input(byName("punish_opponent does not fire one below punishCp")));
+    expect(m).toEqual({ moment: null, lossCp: 189 - 40 });
+  });
+
+  it("the engine-best move measures lossCp 0", () => {
+    expect(detectWithMeasurement(input(byName("probe A2: the engine-best move is never a player_blunder, despite after drifting")))).toEqual({ moment: null, lossCp: 0 });
+    expect(detectWithMeasurement(input(byName("the opponent's engine-best move is never punish_opponent")))).toEqual({ moment: null, lossCp: 0 });
+  });
+
+  it("a move better than the engine's best measures 0, never negative", () => {
+    const m = detectWithMeasurement(input(byName("a move better than the engine's best never reports a negative loss")));
+    expect(m).toEqual({ moment: null, lossCp: 0 });
+  });
+
+  it("a player_blunder returns the moment and lossCp equal to its cpLoss", () => {
+    const m = detectWithMeasurement(input(byName("player_blunder fires exactly at blunderCp (White)")));
+    expect(m.moment).toEqual({ kind: "player_blunder", played: "Ng5", cpLoss: 150, best: "Bb5" });
+    expect(m.lossCp).toBe(150);
+  });
+
+  it("missed_win and punish_opponent carry lossCp equal to gainCp", () => {
+    for (const name of ["missed_win fires exactly at missedWinCp", "punish_opponent fires exactly at punishCp"]) {
+      const m = detectWithMeasurement(input(byName(name)));
+      expect(m.moment, name).not.toBeNull();
+      expect(m.lossCp, name).toBe((m.moment as { gainCp: number }).gainCp);
+    }
+  });
+
+  it("opponent_left_book carries the measured loss too", () => {
+    const m = detectWithMeasurement(input(byName("opponent_left_book when the deviation is not punishable (one below punishCp)")));
+    expect(m.moment).toMatchObject({ kind: "opponent_left_book" });
+    expect(m.lossCp).toBe(149);
+  });
+
+  it("a still-winning quiet move and a decided mate still measure the loss", () => {
+    expect(detectWithMeasurement(input(byName("still-winning probe 1 (#3): +1200 -> +1040 is silent")))).toEqual({ moment: null, lossCp: 160 });
+    const mateCase = detectWithMeasurement(input(byName("a slower mate (2 -> 4) for the same side is a decided game: silent (decision B)")));
+    expect(mateCase.moment).toBeNull();
+    expect(mateCase.lossCp).toBe(scoreToCp(mate(2), "w", "w") - scoreToCp(mate(4), "w", "b"));
+  });
+
+  it("no before.lines: { moment: null, lossCp: null }", () => {
+    const i = input(cases[0]!);
+    expect(detectWithMeasurement({ ...i, before: terminal(START) })).toEqual({ moment: null, lossCp: null });
+  });
+
+  it("no evaluation of a live position: { moment: null, lossCp: null }", () => {
+    // Played move is not a multi-PV line and after has no lines, but the game is not over.
+    const i = input(byName("player_blunder fires exactly at blunderCp (White)"));
+    expect(detectWithMeasurement({ ...i, after: terminal(i.after.fen) })).toEqual({ moment: null, lossCp: null });
+  });
+
+  it.each(cases)("detect equals detectWithMeasurement().moment: $name", (c) => {
+    const i = input(c);
+    expect(detect(i)).toEqual(detectWithMeasurement(i).moment);
   });
 });
 
