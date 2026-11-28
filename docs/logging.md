@@ -32,6 +32,10 @@ If only one or two are set, the server logs one warning that names the missing o
 | Bot moves over 2 s (NFR-3) | `{app="chess-tutor", level="warning"} \| json \| msg="bot move"` (or `\| ms > 2000`) |
 | Weakened bot blunders | `{app="chess-tutor"} \| json \| msg="bot move" \| blunder="true"` |
 | Takebacks | `{app="chess-tutor"} \| json \| msg="takeback"` |
+| Slow engine analyses (over 1 s, NFR-2) | `{app="chess-tutor"} \| json \| msg="engine analysis"` (shows `source`, `ms`, `depth`, `multiPv`; faster ones are debug, see below) |
+| Engine analysis failures | `{app="chess-tutor"} \| json \| msg="engine analysis failed"` |
+| Opening-database lookups that went to Lichess | `{app="chess-tutor"} \| json \| msg="explorer lookup"` (shows `cache`, `ms`, `status`) |
+| Lichess rate limiting (429) and outages | `{app="chess-tutor", level="warning"} \| json \| msg="explorer lookup"` (shows `status`, `unavailable`, `backoffMs`) |
 | Key-moment detection failures | `{app="chess-tutor"} \|= "key-moment detection failed"` |
 | How often detection failed, per hour | `sum(count_over_time({app="chess-tutor"} \|= "key-moment detection failed" [1h]))` |
 | Tutor failures, by reason | `sum by (reason) (count_over_time({app="chess-tutor"} \| json \| msg="tutor failed" [1d]))` |
@@ -40,3 +44,5 @@ If only one or two are set, the server logs one warning that names the missing o
 | Server starts (deploys and restarts) | `{app="chess-tutor"} \|= "game server ready"` |
 
 The free tier keeps logs for 14 days and allows 50 GB a month. This app writes far less than that.
+
+**Debug lines (#104).** An engine analysis that took 1 s or less, and an opening-database lookup served from the cache (`cache` is `hit`, `shared` or `cooldown`), are logged at debug. The default `LOG_LEVEL` is info, so these lines aren't shipped. Set `LOG_LEVEL=debug` on Render for a while to see every analysis and every cache hit. It is noisy: about two analyses per move.
