@@ -27,6 +27,19 @@
  *   OPS_STATS_TOKEN  unset or blank => GET /ops/daily-stats is off (404). Otherwise callers send
  *                    `authorization: Bearer <token>`. Never logged. Counts come from the usage
  *                    ledger in DB_PATH (schema v4), priced by config/models.json pricingPerMTok.
+ * Demo games (#64, FR-28, IR-10):
+ *   DEMO_TOKEN       unset or blank => every game is a player game. Otherwise POST /api/games with a
+ *                    matching x-demo-token header starts a demo game (a wrong one: 403). Never logged.
+ * Engine and deploy:
+ *   ENGINE_THREADS     positive integer; overrides config's engine thread count (NFR-2, NFR-3).
+ *   RENDER_GIT_COMMIT  set by Render: the commit /api/health reports and deploy.live records (#82).
+ * Logs to Grafana Cloud (#81, IR-11, NFR-17): pino JSON on stdout always (see logger.ts).
+ *   GRAFANA_LOKI_URL    Loki origin, e.g. https://logs-prod-XXX.grafana.net (any path is ignored).
+ *   GRAFANA_LOKI_USER   Loki instance (tenant) ID, the basic-auth user.
+ *   GRAFANA_LOKI_TOKEN  access-policy token with logs:write, the basic-auth password. Never logged.
+ *                       All three set => the same lines also go to Loki (app="chess-tutor",
+ *                       env=APP_ENV). None set => nothing is sent. Some set => one warning naming
+ *                       the missing ones, nothing is sent. A failure to ship never stops the server.
  * Detection, attempt grading, the bot and the tutor's tools share the one Stockfish process
  * (one search at a time, queued). The server's analysis waits for the bot's search, and the
  * tutor's tool calls go through a per-game wrapper that submits one search at a time, after
@@ -48,6 +61,7 @@ import {
 } from "./config.ts";
 import { createBotExplorer, type BotExplorerSetup } from "./explorer-env.ts";
 import { createHealthProbe } from "./health.ts";
+import { createLogger, loggerSetupFromEnv } from "./logger.ts";
 import { createShutdown } from "./shutdown.ts";
 import { resolveWebDist } from "./static.ts";
 import { defaultRepertoireFiles, loadRepertoire, RepertoireLoadError } from "./repertoire.ts";
@@ -67,6 +81,8 @@ function parsePort(value: string | undefined): number {
 async function main(): Promise<void> {
   const env = process.env;
   const port = parsePort(env["PORT"]);
+  // IR-11, NFR-17 (#81): stdout, plus Grafana Loki when all three GRAFANA_LOKI_* vars are set.
+  const { logger } = createLogger(loggerSetupFromEnv(env));
 
   // Repertoire first: a missing or broken file stops the server before anything starts.
   const repertoireDir = env["REPERTOIRE_DIR"];
@@ -115,7 +131,7 @@ async function main(): Promise<void> {
       // The SQLite store is also the usage ledger (IR-7); buildServer picks it up from `store`.
       ...(opsStatsToken ? { opsStatsToken } : {}),
       pricing,
-      logger: { level: env["LOG_LEVEL"] || "info" },
+      loggerInstance: logger,
     });
     for (const w of warnings) app.log.warn(w);
     if (tutor.offReason) app.log.warn(tutor.offReason);

@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from "fastify";
+import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from "fastify";
 import type { ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { relative, sep } from "node:path";
@@ -34,6 +34,11 @@ export interface ServerDeps {
   now?: () => Date;
   /** Fastify logger option: false in tests, true or pino options in main. */
   logger?: FastifyServerOptions["logger"];
+  /**
+   * A prebuilt pino logger (main: createLogger, #81 IR-11, NFR-17). Takes the place of `logger`;
+   * Fastify does not accept both. Unset in tests, so they keep logging off.
+   */
+  loggerInstance?: FastifyBaseLogger;
   /** SSE keep-alive comment interval. */
   keepAliveMs?: number;
   /** GET /api/health (NFR-13). Without it, health reports 503 "no health probe configured". */
@@ -154,7 +159,9 @@ function sseMessage(event: GameEvent): string {
  * ended. The caller owns bot/engine and store lifetimes.
  */
 export function buildServer(deps: ServerDeps): { app: FastifyInstance; games: GameManager } {
-  const app = Fastify({ logger: deps.logger ?? false });
+  const app: FastifyInstance = deps.loggerInstance
+    ? Fastify({ loggerInstance: deps.loggerInstance })
+    : Fastify({ logger: deps.logger ?? false });
   const ledger = deps.ledger ?? (isUsageLedger(deps.store) ? deps.store : undefined);
   const opsLog = deps.opsLog ?? (isOpsEventLog(deps.store) ? deps.store : undefined);
   const now = deps.now ?? (() => new Date());
