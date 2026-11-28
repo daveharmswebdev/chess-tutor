@@ -33,9 +33,9 @@ describe("api client", () => {
   it("creates a game with POST /api/games and returns the GameView", async () => {
     const calls: Call[] = [];
     const api = createApiClient({ fetch: fakeFetch(201, view(), calls) });
-    const game = await api.newGame("b");
+    const game = await api.newGame("b", 1700);
     expect(game.id).toBe("g1");
-    expect(calls).toEqual([{ url: "/api/games", method: "POST", body: { playerColor: "b" } }]);
+    expect(calls).toEqual([{ url: "/api/games", method: "POST", body: { playerColor: "b", strength: 1700 } }]);
   });
 
   it("posts moves, takebacks, resignations and bot retries to the game's routes", async () => {
@@ -120,7 +120,7 @@ describe("api client", () => {
         throw new TypeError("fetch failed");
       }) as typeof fetch,
     });
-    const err = await rejection(api.newGame("w"));
+    const err = await rejection(api.newGame("w", 1400));
     expect(err.status).toBe(0);
     expect(err.message).toBe("Cannot reach the game server.");
   });

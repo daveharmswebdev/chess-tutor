@@ -1,4 +1,5 @@
 // Typed client for the game API contract (packages/chess-core/src/api.ts). FR-1, FR-4, IR-5.
+// #84 (FR-1): POST /api/games sends the bot strength the player picked.
 // Tutor endpoints (#7: FR-11, FR-12): POST /tutor/hint (202 {}) and POST /tutor/reveal (200 TutorReveal).
 import type { Color, GameView, NewGameRequest, PlayMoveRequest } from "@chess-tutor/chess-core";
 import type { TutorReveal } from "./tutor-types.ts";
@@ -14,7 +15,8 @@ export class ApiRequestError extends Error {
 }
 
 export interface ApiClient {
-  newGame(playerColor: Color): Promise<GameView>;
+  /** Starts a game; `strength` is the bot's Lichess-style rating (#84, FR-1). */
+  newGame(playerColor: Color, strength: number): Promise<GameView>;
   getGame(id: string): Promise<GameView>;
   playMove(id: string, uci: string): Promise<GameView>;
   takeback(id: string): Promise<GameView>;
@@ -94,7 +96,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   }
 
   return {
-    newGame: (playerColor) => request<GameView>(`${base}/games`, "POST", { playerColor } satisfies NewGameRequest),
+    newGame: (playerColor, strength) =>
+      request<GameView>(`${base}/games`, "POST", { playerColor, strength } satisfies NewGameRequest),
     getGame: (id) => request<GameView>(gameUrl(id), "GET"),
     playMove: (id, uci) => request<GameView>(`${gameUrl(id)}/moves`, "POST", { uci } satisfies PlayMoveRequest),
     takeback: (id) => request<GameView>(`${gameUrl(id)}/takeback`, "POST"),

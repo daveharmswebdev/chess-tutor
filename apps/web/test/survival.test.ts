@@ -158,20 +158,20 @@ describe("routing", () => {
 describe("new game and history", () => {
   it("pushes /games/<id> when a game starts", async () => {
     const h = harness(fakeApi({ newGame: async () => view({ id: "g7" }) }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     expect(h.pushed).toEqual(["/games/g7"]);
   });
 
   it("does not push when the new game fails", async () => {
     const h = harness(fakeApi({ newGame: async () => Promise.reject(new ApiRequestError(0, "Cannot reach the game server.")) }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     expect(h.pushed).toEqual([]);
   });
 
   it("back to / closes the game and its stream; forward reopens it from GET", async () => {
     const get = scriptedGet([afterD5({ id: "g7" })]);
     const h = harness(fakeApi({ newGame: async () => view({ id: "g7" }), ...get.api }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     const first = h.last();
     await h.controller.navigate("/");
     expect(first.closed).toBe(true);
@@ -188,7 +188,7 @@ describe("new game and history", () => {
   it("navigating to the game already shown does nothing", async () => {
     const get = scriptedGet([]);
     const h = harness(fakeApi({ newGame: async () => view({ id: "g7" }), ...get.api }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     await h.controller.navigate("/games/g7");
     expect(get.calls).toEqual([]);
     expect(h.sources).toHaveLength(1);
@@ -288,7 +288,7 @@ describe("only a 404 means game not found", () => {
   it("starting a new game clears Game not found", async () => {
     const h = harness(fakeApi({ ...scriptedGet([404]).api, newGame: async () => view({ id: "g2" }) }));
     await h.controller.navigate("/games/nope");
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     expect(h.state().notFound).toBe(false);
     expect(h.state().game?.id).toBe("g2");
     expect(h.pushed).toEqual(["/games/g2"]);
@@ -689,7 +689,7 @@ describe("a new game that cannot be created", () => {
       );
       await h.controller.navigate("/games/g1");
       const es = h.last();
-      await h.controller.newGame("w");
+      await h.controller.newGame("w", 1400);
       expect(es.closed).toBe(false);
       expect(h.state().game?.id).toBe("g1");
       expect(h.state().error).not.toBeNull();
@@ -704,7 +704,7 @@ describe("a new game that cannot be created", () => {
     const h = harness(fakeApi({ ...scriptedGet([afterD5()]).api, newGame: async () => view({ id: "g2" }) }));
     await h.controller.navigate("/games/g1");
     const es = h.last();
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     expect(es.closed).toBe(true);
     expect(h.state().game?.id).toBe("g2");
     expect(h.last().url).toBe("/api/games/g2/events");
@@ -714,7 +714,7 @@ describe("a new game that cannot be created", () => {
     const created = deferred<GameView>();
     const h = harness(fakeApi({ ...scriptedGet([afterD5()]).api, newGame: () => created.promise }));
     await h.controller.navigate("/games/g1");
-    const starting = h.controller.newGame("w");
+    const starting = h.controller.newGame("w", 1400);
     await h.controller.navigate("/");
     created.resolve(view({ id: "g2" }));
     await starting;

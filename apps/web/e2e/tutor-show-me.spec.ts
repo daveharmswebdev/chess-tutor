@@ -12,8 +12,8 @@ test('Hint asks a question; "Show me" reveals the engine\'s move on the board', 
   await page.goto("/");
   await newGameAsWhite(page);
   // 1.e4 is outside the player's repertoire (the London), so the bot's reply cannot start an
-  // opponent_left_book question, and the strongest bot does not blunder on move one: no key moment
-  // of the bot's move can replace the hint's question (the server lets it, see the #75 return).
+  // opponent_left_book question, and the strongest bot does not blunder on move one. Either way,
+  // since #96 a hint the player asked for is not replaced by a key moment of the bot's move.
   await playAndWaitForBot(page, "e2", "e4");
 
   const hint = page.getByTestId("tutor-hint");
