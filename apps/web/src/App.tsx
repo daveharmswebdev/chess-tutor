@@ -4,7 +4,8 @@
 // #42 (FR-20): 'Bot' / 'You' rows above and below the board, with captured pieces and material.
 // #52 (FR-24): a graded try shows as a short pop-up over the 'Bot' row, not in the tutor panel.
 // #54 (FR-25): the move list shows the tutor's notes (MoveList.tsx).
-import type { Color } from "@chess-tutor/chess-core";
+// #84 (FR-1, NFR-14): a bot-strength picker for new games, and the saved game's own strength.
+import { BOT_STRENGTH, type Color } from "@chess-tutor/chess-core";
 import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { Chessboard, type ChessboardOptions } from "react-chessboard";
 import { BoardSide } from "./BoardSide.tsx";
@@ -16,6 +17,7 @@ import { GameActions } from "./GameActions.tsx";
 import { MoveList } from "./MoveList.tsx";
 import { boardFen, gameReducer, initialGameState, isPlayersTurn, statusText } from "./game-state.ts";
 import { createStore } from "./store.ts";
+import { GameStrength, StrengthPicker } from "./Strength.tsx";
 import { TryToast } from "./TryToast.tsx";
 import { chessboardArrows, TutorPanel } from "./TutorPanel.tsx";
 
@@ -53,6 +55,7 @@ export function App() {
 
   const state = useSyncExternalStore(store.subscribe, store.getState);
   const [color, setColor] = useState<Color>("w");
+  const [strength, setStrength] = useState<number>(BOT_STRENGTH.default);
 
   const game = state.game;
   const fen = boardFen(state);
@@ -139,7 +142,14 @@ export function App() {
                 Black
               </label>
             </fieldset>
-            <button type="button" className="primary" data-testid="new-game" disabled={state.busy} onClick={() => void controller.newGame(color)}>
+            <StrengthPicker value={strength} disabled={state.busy} onChange={setStrength} />
+            <button
+              type="button"
+              className="primary"
+              data-testid="new-game"
+              disabled={state.busy}
+              onClick={() => void controller.newGame(color, strength)}
+            >
               New game
             </button>
           </div>
@@ -151,7 +161,8 @@ export function App() {
                 {error}
               </p>
             )}
-            <ConnectionNotice state={state} onNewGame={() => void controller.newGame(color)} />
+            <GameStrength game={game} />
+            <ConnectionNotice state={state} onNewGame={() => void controller.newGame(color, strength)} />
           </div>
 
           <div className="panel">

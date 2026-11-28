@@ -288,7 +288,7 @@ describe("try result pop-up: timing in the controller (#52)", () => {
   it(`closes after ${TRY_RESULT_MS} ms (about 5 s)`, async () => {
     expect(TRY_RESULT_MS).toBe(5000);
     const h = harness();
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     await h.controller.play("c1", "f4");
     h.es().emit({ type: "tutor_attempt", questionId: "q1", move: BF4, correct: true, cpLoss: 0 });
     expect(h.state().tryResult).not.toBeNull();
@@ -301,7 +301,7 @@ describe("try result pop-up: timing in the controller (#52)", () => {
 
   it("closes at the next move, before the timer", async () => {
     const h = harness();
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     await h.controller.play("c1", "f4");
     h.es().emit({ type: "tutor_attempt", questionId: "q1", move: BF4, correct: true, cpLoss: 0 });
     h.es().emit({ type: "state", game: view({ fen: AFTER_D4_D5_FEN, moves: [D4, D5], tutor: tutorStatus() }) });
@@ -316,7 +316,7 @@ describe("try result pop-up: timing in the controller (#52)", () => {
 
   it("a second graded try replaces the first and restarts the timer", async () => {
     const h = harness();
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     await h.controller.play("c1", "f4");
     h.es().emit({ type: "tutor_attempt", questionId: "q1", move: BF4, correct: true, cpLoss: 0 });
     h.timers.advance(2000);
@@ -337,7 +337,7 @@ describe("try result pop-up: timing in the controller (#52)", () => {
     const AFTER_E6_FEN = "rnbqkbnr/ppp2ppp/4p3/3p4/3P4/5N2/PPP1PPPP/RNBQKB1R w KQkq - 0 3";
     const E6 = { uci: "e7e6", san: "e6", by: "bot" } as const;
     const h = harness();
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     await h.controller.play("g1", "f3");
     h.es().emit({ type: "bot_move", move: E6, game: view({ fen: AFTER_E6_FEN, moves: [D4, D5, NF3, E6], tutor: tutorStatus({ question: question() }) }) });
     await h.controller.play("c1", "f4");
@@ -349,7 +349,7 @@ describe("try result pop-up: timing in the controller (#52)", () => {
 
   it("a reveal after the try keeps the timer running from the try", async () => {
     const h = harness();
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     await h.controller.play("g1", "f3");
     h.es().emit({ type: "tutor_attempt", questionId: "q1", move: NF3, correct: false, cpLoss: 85 });
     h.timers.advance(2000);

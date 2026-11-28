@@ -65,8 +65,8 @@ export const MOVE_MAY_NOT_HAVE_ARRIVED =
 const REQUEST_NOT_SENT = "That did not reach the game server. Try again once reconnected.";
 
 export interface GameController {
-  /** Starts a game and pushes its address, /games/<id>. */
-  newGame(color: Color): Promise<void>;
+  /** Starts a game at the given bot strength (#84, FR-1) and pushes its address, /games/<id>. */
+  newGame(color: Color, strength: number): Promise<void>;
   /** Shows what a pathname addresses: /games/<id> opens that game, anything else the new-game page. */
   navigate(pathname: string): Promise<void>;
   /** Plays from -> to if legal and it is the player's turn. Resolves true if the server accepted it. */
@@ -350,12 +350,12 @@ export function createGameController(deps: GameControllerDeps): GameController {
   }
 
   return {
-    async newGame(color) {
+    async newGame(color, strength) {
       // The old game keeps its stream until the new one exists, so a failed create leaves it live.
       const gen = generation;
       dispatch({ type: "request_started" });
       try {
-        const game = await api.newGame(color);
+        const game = await api.newGame(color, strength);
         if (gen !== generation) return; // the player navigated away meanwhile
         leave();
         currentId = game.id;

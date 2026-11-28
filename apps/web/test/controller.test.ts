@@ -86,17 +86,27 @@ function harness(api: ApiClient) {
 
 describe("game controller", () => {
   it("starts a game and subscribes to its events", async () => {
-    const h = harness(fakeApi({ newGame: async () => view({ playerColor: "b", botThinking: true }) }));
-    await h.controller.newGame("b");
+    const sent: Array<[string, number]> = [];
+    const h = harness(
+      fakeApi({
+        newGame: async (color, strength) => {
+          sent.push([color, strength]);
+          return view({ playerColor: "b", botThinking: true, strength });
+        },
+      }),
+    );
+    await h.controller.newGame("b", 900);
+    expect(sent).toEqual([["b", 900]]);
     expect(h.state().game?.playerColor).toBe("b");
+    expect(h.state().game?.strength).toBe(900);
     expect(h.sources.map((s) => s.url)).toEqual(["/api/games/g1/events"]);
   });
 
   it("closes the old event stream when a new game starts, and on dispose", async () => {
     let n = 0;
     const h = harness(fakeApi({ newGame: async () => view({ id: `g${++n}` }) }));
-    await h.controller.newGame("w");
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
+    await h.controller.newGame("w", 1400);
     expect(h.sources[0]?.closed).toBe(true);
     expect(h.sources[1]?.closed).toBe(false);
     h.controller.dispose();
@@ -105,7 +115,7 @@ describe("game controller", () => {
 
   it("feeds state, bot_move, game_over and error events into the reducer", async () => {
     const h = harness(fakeApi({ newGame: async () => view() }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     const es = h.sources[0]!;
     es.emit("state", { type: "state", game: view({ fen: AFTER_D4_FEN, moves: [D4], botThinking: true }) });
     expect(h.state().game?.moves).toEqual([D4]);
@@ -119,7 +129,7 @@ describe("game controller", () => {
 
   it("treats a data-less error (connection drop) as a reconnect, not a game error", async () => {
     const h = harness(fakeApi({ newGame: async () => view() }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     const es = h.sources[0]!;
     // #47: any drop shows "Reconnecting…" (the controller GETs the game and reopens the
     // stream itself; see survival.test.ts), never a game error or "game not found".
@@ -134,7 +144,7 @@ describe("game controller", () => {
 
   it("ignores malformed event data", async () => {
     const h = harness(fakeApi({ newGame: async () => view() }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     h.sources[0]!.emitRaw("state", "{not json");
     expect(h.state().game?.moves).toEqual([]);
     expect(h.state().error).toBeNull();
@@ -152,7 +162,7 @@ describe("game controller", () => {
         },
       }),
     );
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     expect(await h.controller.play("d2", "d4")).toBe(true);
     expect(sent).toEqual(["d2d4"]);
     expect(h.state().game?.botThinking).toBe(true);
@@ -160,7 +170,7 @@ describe("game controller", () => {
 
   it("does not send a move the client already knows is illegal, or when it is not the player's turn", async () => {
     const h = harness(fakeApi({ newGame: async () => view({ botThinking: true }) }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     expect(await h.controller.play("d2", "d4")).toBe(false); // bot thinking
     h.sources[0]!.emit("state", { type: "state", game: view() });
     expect(await h.controller.play("d2", "d5")).toBe(false); // illegal
@@ -175,7 +185,7 @@ describe("game controller", () => {
         },
       }),
     );
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     expect(await h.controller.play("d2", "d4")).toBe(false);
     expect(boardFen(h.state())).toBe(START_FEN);
     expect(h.state().error).toBe("That move was not accepted: illegal");
@@ -189,7 +199,7 @@ describe("game controller", () => {
         resign: async () => view({ status: "finished", result: "0-1", endReason: "resigned" }),
       }),
     );
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     await h.controller.takeback();
     expect(h.state().game?.moves).toEqual([]);
     await h.controller.resign();
@@ -205,7 +215,7 @@ describe("game controller", () => {
         },
       }),
     );
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     await h.controller.takeback();
     expect(h.state().error).toBe("Not possible right now: bot is thinking");
     expect(h.state().game?.moves).toEqual([D4, D5]);
@@ -223,7 +233,7 @@ describe("game controller", () => {
         },
       }),
     );
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     await h.controller.clickSquare("d2");
     expect(h.state().selected).toBe("d2");
     await h.controller.clickSquare("d4");
@@ -233,7 +243,7 @@ describe("game controller", () => {
 
   it("click selection: own piece selects, another own piece reselects, empty or illegal clears", async () => {
     const h = harness(fakeApi({ newGame: async () => view() }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     await h.controller.clickSquare("e5"); // empty, nothing selected
     expect(h.state().selected).toBeNull();
     await h.controller.clickSquare("d7"); // opponent's piece
@@ -250,7 +260,7 @@ describe("game controller", () => {
 
   it("ignores clicks while the board is locked", async () => {
     const h = harness(fakeApi({ newGame: async () => view({ botThinking: true }) }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     await h.controller.clickSquare("d2");
     expect(h.state().selected).toBeNull();
   });
@@ -263,7 +273,7 @@ describe("game controller", () => {
         },
       }),
     );
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     expect(h.state().error).toBe("Cannot reach the game server.");
     expect(h.sources).toEqual([]);
   });
@@ -279,7 +289,7 @@ describe("game controller", () => {
         },
       }),
     );
-    await h.controller.newGame("b");
+    await h.controller.newGame("b", 1400);
     const es = h.sources[0]!;
     es.emit("state", { type: "state", game: view({ playerColor: "b" }) });
     es.emit("error", { type: "error", message: "engine crashed" });
@@ -307,7 +317,7 @@ describe("game controller", () => {
         },
       }),
     );
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     await h.controller.retryBot(); // player's turn: no request
     expect(calls).toBe(0);
     h.sources[0]!.emit("state", { type: "state", game: view({ fen: AFTER_D4_FEN, moves: [D4] }) });
@@ -325,7 +335,7 @@ describe("game controller", () => {
 
     async function failedBlackGame(botRetry: ApiClient["botRetry"]) {
       const h = harness(fakeApi({ newGame: async () => blackThinking, botRetry }));
-      await h.controller.newGame("b");
+      await h.controller.newGame("b", 1400);
       const es = h.sources[0]!;
       es.emit("state", { type: "state", game: blackFresh });
       es.emit("error", { type: "error", message: "engine crashed" });
@@ -372,7 +382,7 @@ describe("game controller", () => {
           },
         }),
       );
-      await h.controller.newGame("w");
+      await h.controller.newGame("w", 1400);
       es = h.sources[0]!;
       expect(await h.controller.play("d2", "d4")).toBe(true);
       expect(h.state().game?.botThinking).toBe(false);
@@ -398,7 +408,7 @@ describe("game controller", () => {
           },
         }),
       );
-      await h.controller.newGame("w");
+      await h.controller.newGame("w", 1400);
       es = h.sources[0]!;
       await h.controller.takeback();
       expect(h.state().game?.moves).toEqual([]);
@@ -417,7 +427,7 @@ describe("game controller", () => {
           botRetry: async () => view({ fen: AFTER_D4_FEN, moves: [D4], botThinking: true }),
         }),
       );
-      await h.controller.newGame("w");
+      await h.controller.newGame("w", 1400);
       const es = h.sources[0]!;
       expect(await h.controller.play("d2", "d4")).toBe(true);
       expect(h.state().game?.botThinking).toBe(true);
@@ -444,7 +454,7 @@ describe("game controller: tutor (#7: FR-8, FR-11, FR-12, NFR-1, NFR-9)", () => 
 
   it("feeds every tutor_* event into the reducer", async () => {
     const h = harness(fakeApi({ newGame: async () => afterD5() }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     const es = h.sources[0]!;
     es.emit("tutor_thinking", { type: "tutor_thinking", kind: "opponent_left_book" });
     expect(tutorStatusOf(h.state()).thinking).toBe(true);
@@ -462,7 +472,7 @@ describe("game controller: tutor (#7: FR-8, FR-11, FR-12, NFR-1, NFR-9)", () => 
 
   it("ignores malformed tutor events", async () => {
     const h = harness(fakeApi({ newGame: async () => afterD5() }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     const es = h.sources[0]!;
     es.emit("tutor_reply", { type: "tutor_reply" });
     es.emit("tutor_progress", { type: "tutor_progress", label: 3 });
@@ -474,7 +484,7 @@ describe("game controller: tutor (#7: FR-8, FR-11, FR-12, NFR-1, NFR-9)", () => 
   it("asks for a hint when allowed; the reply then arrives over SSE", async () => {
     const hinted: string[] = [];
     const h = harness(fakeApi({ newGame: async () => afterD5(), tutorHint: async (id) => void hinted.push(id) }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     expect(canHint(h.state())).toBe(true);
     await h.controller.hint();
     expect(hinted).toEqual(["g1"]);
@@ -495,7 +505,7 @@ describe("game controller: tutor (#7: FR-8, FR-11, FR-12, NFR-1, NFR-9)", () => 
         },
       }),
     );
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     es = h.sources[0]!;
     await h.controller.hint();
     expect(h.state().tutor.question?.kind).toBe("hint");
@@ -512,7 +522,7 @@ describe("game controller: tutor (#7: FR-8, FR-11, FR-12, NFR-1, NFR-9)", () => 
       view({ fen: AFTER_D4_FEN, moves: [D4], botThinking: true }),
     ]) {
       const h = harness(fakeApi({ newGame: async () => game, tutorHint }));
-      await h.controller.newGame("w");
+      await h.controller.newGame("w", 1400);
       await h.controller.hint();
     }
     expect(calls).toBe(0);
@@ -531,7 +541,7 @@ describe("game controller: tutor (#7: FR-8, FR-11, FR-12, NFR-1, NFR-9)", () => 
           },
         }),
       );
-      await h.controller.newGame("w");
+      await h.controller.newGame("w", 1400);
       await expect(h.controller.hint()).resolves.toBeUndefined();
       expect(h.state().tutor.notice).toBe(message);
       expect(h.state().error).toBeNull();
@@ -542,7 +552,7 @@ describe("game controller: tutor (#7: FR-8, FR-11, FR-12, NFR-1, NFR-9)", () => 
 
   it("Show me: shows the reveal from the 200 reply", async () => {
     const h = harness(fakeApi({ newGame: async () => afterD5({ tutor: tutorStatus({ question: question() }) }), tutorReveal: async () => reveal() }));
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     expect(canReveal(h.state())).toBe(true);
     await h.controller.reveal();
     expect(h.state().tutor.reveal).toEqual(reveal());
@@ -560,7 +570,7 @@ describe("game controller: tutor (#7: FR-8, FR-11, FR-12, NFR-1, NFR-9)", () => 
         },
       }),
     );
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     es = h.sources[0]!;
     await h.controller.reveal();
     expect(h.state().tutor.reveal).toEqual(reveal());
@@ -569,7 +579,7 @@ describe("game controller: tutor (#7: FR-8, FR-11, FR-12, NFR-1, NFR-9)", () => 
   it("Show me: no request without an open question; a 409 shows a notice", async () => {
     let calls = 0;
     const none = harness(fakeApi({ newGame: async () => afterD5(), tutorReveal: async () => (calls++, reveal()) }));
-    await none.controller.newGame("w");
+    await none.controller.newGame("w", 1400);
     await none.controller.reveal();
     expect(calls).toBe(0);
 
@@ -581,7 +591,7 @@ describe("game controller: tutor (#7: FR-8, FR-11, FR-12, NFR-1, NFR-9)", () => 
         },
       }),
     );
-    await h.controller.newGame("w");
+    await h.controller.newGame("w", 1400);
     await expect(h.controller.reveal()).resolves.toBeUndefined();
     expect(h.state().tutor.notice).toBe("Not possible right now: no open question");
     expect(h.state().tutor.reveal).toBeNull();
