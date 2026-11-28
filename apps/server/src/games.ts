@@ -213,6 +213,8 @@ interface Grading {
 }
 
 const LESSON_KINDS: ReadonlySet<TutorKind> = new Set(["player_blunder", "missed_win"]);
+/** Asks and questions a key moment of the bot's move never replaces (review 028, #96). */
+const OUTRANKS_BOT_MOMENT: ReadonlySet<TutorKind> = new Set([...LESSON_KINDS, "hint"]);
 
 function abortError(): Error {
   const err = new Error("the tutor ask was aborted");
@@ -383,10 +385,14 @@ function movesFromPgn(pgn: string, playerColor: Color): { uci: string; by: "play
  * unreachable attemptFen, or after the game ended, is dropped (with a "state"). The end of a
  * game (resign, checkmate, draw, abandon) aborts the ask and closes the question.
  *
- * Priority: a Hint replaces anything. A key moment of the player's move replaces an older
- * question. A key moment of the bot's move (punish_opponent, opponent_left_book) is skipped
- * while a player_blunder or missed_win is in flight or open, so the player's own lesson is
- * kept (FR-7 still holds: one ask). A late reply for a replaced ask is dropped. The reply's
+ * Priority: a Hint replaces anything, including a bot-move question that is showing. A key
+ * moment of the player's move replaces an older question (a player move has already aborted
+ * an in-flight hint or closed an open one, grading the try when made from its position, and a
+ * graded try is not coached again). A key moment of the bot's move (punish_opponent,
+ * opponent_left_book) is skipped, and logged, while a player_blunder, missed_win or hint is in
+ * flight or open, so the player's own lesson or the Hint they asked for is kept even when the
+ * bot move's detection finishes later (FR-7 still holds: one ask; FR-8, #96). A late reply for
+ * a replaced ask is dropped. The reply's
  * reveal and revealMove stay here until "Show me" or a wrong try (architecture §3.5).
  *
  * Attempts: the player's next move closes the open question. When it is played from the
@@ -1060,10 +1066,12 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       log.info({ gameId: g.id, uci: m.uci, keyMoment: moment.kind }, "key moment not coached: its position can no longer be reached");
       return;
     }
-    // The player's own lesson outranks the bot's key moment (review 028).
+    // The player's own lesson (review 028) and a Hint the player asked for (#96, FR-8) outrank
+    // the bot's key moment, whose detection may finish after either was started.
     const current = g.ask?.kind ?? g.question?.view.kind;
-    if (!LESSON_KINDS.has(moment.kind) && current !== undefined && LESSON_KINDS.has(current)) {
-      log.info({ gameId: g.id, uci: m.uci, keyMoment: moment.kind, kept: current }, "key moment not coached: the player's lesson is kept");
+    if (!LESSON_KINDS.has(moment.kind) && current !== undefined && OUTRANKS_BOT_MOMENT.has(current)) {
+      const what = current === "hint" ? "the player's hint" : "the player's lesson";
+      log.info({ gameId: g.id, uci: m.uci, keyMoment: moment.kind, kept: current }, `key moment not coached: ${what} is kept`);
       return;
     }
     startAsk(g, moment.kind, {
