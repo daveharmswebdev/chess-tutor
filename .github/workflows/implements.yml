@@ -1,0 +1,33 @@
+name: Implements line
+
+# #112: every open issue names the requirements it works on, on one `Implements:` line, so the client
+# dashboard counts work, not mentions. Runs on code changes and whenever an issue is opened or edited.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  issues:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: implements-${{ github.event.issue.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  implements:
+    name: Every open issue has an Implements line
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Implements line on every open issue (#112)
+        run: node --no-warnings .claude/scripts/check-implements.ts
+        env:
+          GH_TOKEN: ${{ github.token }}

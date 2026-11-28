@@ -9,6 +9,9 @@ labels: incident
      Open this as soon as the problem is confirmed, even before it is fixed.
      The client dashboard shows open incidents and ones closed in the last 14 days. -->
 
+<!-- Keep this line (#112): the requirements this incident's fix works on, or none. -->
+Implements: none
+
 ## What happened
 
 <!-- What a player would have noticed, and when it started (date and time, with time zone). -->
