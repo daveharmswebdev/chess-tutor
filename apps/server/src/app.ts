@@ -234,8 +234,12 @@ export function buildServer(deps: ServerDeps): { app: FastifyInstance; games: Ga
     return reply.status(404).send(apiError(`no route ${method} ${request.url}`));
   });
 
-  app.get("/api/health", async (_request, reply) => {
+  // Render calls this every 5 s (#100, IR-11): the route logs at warn, so a 200 writes no request
+  // lines, and a 503 is one warn line with the probe's reason (server text, not player text,
+  // NFR-17). The HEAD route Fastify derives from this one inherits the level.
+  app.get("/api/health", { logLevel: "warn" }, async (request, reply) => {
     const status = deps.health ? await deps.health() : { ok: false as const, reason: "no health probe configured" };
+    if (!status.ok) request.log.warn({ statusCode: 503, reason: status.reason }, "health check failed");
     return reply.status(status.ok ? 200 : 503).send(status);
   });
 
