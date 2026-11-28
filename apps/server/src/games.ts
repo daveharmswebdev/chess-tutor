@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { Chess, type Move } from "chess.js";
 import {
   BOT_STRENGTH,
-  detect,
+  detectWithMeasurement,
   type Analysis,
   type BotMove,
   type Color,
+  type DetectorMeasurement,
   type GameEndReason,
   type GameEvent,
   type GameResult,
@@ -85,12 +86,19 @@ function botMoveFields(botMove: BotMove, strength: number): Record<string, unkno
 }
 
 /**
- * The detector's numbers for a key moment, as flat log fields (#102: FR-6, FR-7), with the
- * threshold it crossed. A quiet move has none: its loss is the detector's own measurement and
- * is not recomputed here (FR-10). opponent_left_book logs the line name and how many moves the
- * repertoire expected, never the moves, a FEN or PGN (NFR-17).
+ * The detector's numbers for a move, as flat log fields (#102: FR-6, FR-7), with the threshold
+ * it crossed or stayed under. A quiet move carries the detector's own measured loss as cpLoss
+ * (#106), with thresholdCp = blunderCp for a player move or punishCp for a bot move, so a near
+ * miss shows how near it was; with no measurement (lossCp null) it carries neither. The loss
+ * is never recomputed here (FR-10). opponent_left_book logs the line name and how many moves
+ * the repertoire expected, never the moves, a FEN or PGN (NFR-17).
  */
-function keyMomentFields(moment: KeyMoment | null, thresholds: KeyMomentThresholds): Record<string, unknown> {
+function keyMomentFields(
+  measurement: DetectorMeasurement,
+  by: "player" | "bot",
+  thresholds: KeyMomentThresholds,
+): Record<string, unknown> {
+  const { moment, lossCp } = measurement;
   switch (moment?.kind) {
     case "player_blunder":
       return { cpLoss: moment.cpLoss, thresholdCp: thresholds.blunderCp };
@@ -101,7 +109,8 @@ function keyMomentFields(moment: KeyMoment | null, thresholds: KeyMomentThreshol
     case "opponent_left_book":
       return { line: moment.line, expectedCount: moment.expected.length };
     default:
-      return {};
+      if (lossCp === null) return {};
+      return { cpLoss: lossCp, thresholdCp: by === "player" ? thresholds.blunderCp : thresholds.punishCp };
   }
 }
 
@@ -1097,7 +1106,7 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       log.info({ gameId: g.id, uci: m.uci }, "key-moment detection dropped: the move was taken back");
       return;
     }
-    const moment = detect({
+    const measurement = detectWithMeasurement({
       playerColor: g.playerColor,
       fenBefore: m.fenBefore,
       move: m.uci,
@@ -1107,10 +1116,11 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       repertoire,
       thresholds: thresholds!,
     });
+    const moment = measurement.moment;
     // The mover is the side to move in fenBefore.
     const by = m.fenBefore.split(" ")[1] === g.playerColor ? "player" : "bot";
     log.info(
-      { gameId: g.id, uci: m.uci, keyMoment: moment?.kind ?? null, by, ...keyMomentFields(moment, thresholds!) },
+      { gameId: g.id, uci: m.uci, keyMoment: moment?.kind ?? null, by, ...keyMomentFields(measurement, by, thresholds!) },
       "key-moment detection",
     );
     if (!moment || !ask) return; // FR-7: a quiet move never reaches the tutor

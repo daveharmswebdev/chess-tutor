@@ -220,7 +220,7 @@ describe("key-moment detection log line (#102: FR-6, FR-7, NFR-17)", () => {
     return lines[0]!.obj;
   };
 
-  it("player_blunder carries cpLoss and thresholdCp = blunderCp; the quiet reply carries no numbers", async () => {
+  it("player_blunder carries cpLoss and thresholdCp = blunderCp; the quiet reply carries its measured loss (#106)", async () => {
     setup({ coaching: true });
     analyzer.set(START, 0, "d2d4");
     analyzer.set(fenAfter(["e2e4"]), -300);
@@ -235,7 +235,40 @@ describe("key-moment detection log line (#102: FR-6, FR-7, NFR-17)", () => {
       cpLoss: 300,
       thresholdCp: 100,
     });
-    expect(detection("e7e5")).toEqual({ gameId: id, uci: "e7e5", keyMoment: null, by: "bot" });
+    // #106: a quiet move now carries the detector's measured loss (0 here) and the bar it stayed under.
+    expect(detection("e7e5")).toEqual({ gameId: id, uci: "e7e5", keyMoment: null, by: "bot", cpLoss: 0, thresholdCp: 140 });
+  });
+
+  it("a quiet player move carries the detector's cpLoss and thresholdCp = blunderCp (#106)", async () => {
+    setup({ coaching: true });
+    analyzer.set(START, 0, "d2d4");
+    analyzer.set(fenAfter(["e2e4"]), -40); // e4 loses 40 for White: under blunderCp 100
+    analyzer.set(fenAfter(["e2e4", "e7e5"]), -40); // the reply loses nothing
+    const { id } = games.create("w");
+    await playAndSettle(id, "e2e4");
+    const obj = detection("e2e4");
+    expect(obj).toEqual({ gameId: id, uci: "e2e4", keyMoment: null, by: "player", cpLoss: 40, thresholdCp: 100 });
+    expect(JSON.stringify(obj)).not.toMatch(/\//); // NFR-17: no FEN
+    expect(tutor.asks).toHaveLength(0); // FR-7: still quiet, the tutor is not asked
+  });
+
+  it("a quiet bot move carries the detector's cpLoss and thresholdCp = punishCp (#106)", async () => {
+    setup({ coaching: true });
+    analyzer.set(fenAfter(["e2e4", "e7e5"]), 60); // e5 loses 60 for Black: under punishCp 140
+    const { id } = games.create("w");
+    await playAndSettle(id, "e2e4");
+    expect(detection("e7e5")).toEqual({ gameId: id, uci: "e7e5", keyMoment: null, by: "bot", cpLoss: 60, thresholdCp: 140 });
+    expect(tutor.asks).toHaveLength(0);
+  });
+
+  it("a quiet move the detector could not measure carries neither cpLoss nor thresholdCp (#106)", async () => {
+    setup({ coaching: true });
+    const analyze = analyzer.analyze.bind(analyzer);
+    // No lines for the start position: the detector has no best eval, so its lossCp is null.
+    analyzer.analyze = async (fen) => (fen === START ? { ...(await analyze(fen)), lines: [] } : analyze(fen));
+    const { id } = games.create("w");
+    await playAndSettle(id, "e2e4");
+    expect(detection("e2e4")).toEqual({ gameId: id, uci: "e2e4", keyMoment: null, by: "player" });
   });
 
   it("punish_opponent carries gainCp and thresholdCp = punishCp; missed_win carries gainCp and thresholdCp = missedWinCp", async () => {
