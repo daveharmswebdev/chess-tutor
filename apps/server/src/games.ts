@@ -213,8 +213,6 @@ interface Grading {
 }
 
 const LESSON_KINDS: ReadonlySet<TutorKind> = new Set(["player_blunder", "missed_win"]);
-/** Asks and questions a key moment of the bot's move never replaces (review 028, #96). */
-const OUTRANKS_BOT_MOMENT: ReadonlySet<TutorKind> = new Set([...LESSON_KINDS, "hint"]);
 
 function abortError(): Error {
   const err = new Error("the tutor ask was aborted");
@@ -385,14 +383,18 @@ function movesFromPgn(pgn: string, playerColor: Color): { uci: string; by: "play
  * unreachable attemptFen, or after the game ended, is dropped (with a "state"). The end of a
  * game (resign, checkmate, draw, abandon) aborts the ask and closes the question.
  *
- * Priority: a Hint replaces anything, including a bot-move question that is showing. A key
- * moment of the player's move replaces an older question (a player move has already aborted
- * an in-flight hint or closed an open one, grading the try when made from its position, and a
- * graded try is not coached again). A key moment of the bot's move (punish_opponent,
- * opponent_left_book) is skipped, and logged, while a player_blunder, missed_win or hint is in
- * flight or open, so the player's own lesson or the Hint they asked for is kept even when the
- * bot move's detection finishes later (FR-7 still holds: one ask; FR-8, #96). A late reply for
- * a replaced ask is dropped. The reply's
+ * Priority: Hint answers 409 while any ask is in flight; otherwise it replaces an open or shown
+ * question of any kind, including a bot-move question that is showing. Nothing automatic
+ * replaces a Hint the player asked for while the board is still at its position: a key moment
+ * of either side's move (the player's player_blunder or missed_win, or the bot's
+ * punish_opponent or opponent_left_book) whose detection finishes while a hint is in flight,
+ * open, or shown by "Show me" at the current position is skipped and logged ("the player's
+ * hint is kept"), not queued (FR-8, #96). A hint that failed protects nothing. A player move
+ * still aborts an in-flight hint or closes an open one (grading the try when made from its
+ * position; a graded try is not coached again). Otherwise a key moment of the player's move
+ * replaces an older question, and a key moment of the bot's move is skipped while a
+ * player_blunder or missed_win is in flight or open, so the player's own lesson is kept (FR-7
+ * still holds: one ask). A late reply for a replaced ask is dropped. The reply's
  * reveal and revealMove stay here until "Show me" or a wrong try (architecture §3.5).
  *
  * Attempts: the player's next move closes the open question. When it is played from the
@@ -1066,12 +1068,17 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       log.info({ gameId: g.id, uci: m.uci, keyMoment: moment.kind }, "key moment not coached: its position can no longer be reached");
       return;
     }
-    // The player's own lesson (review 028) and a Hint the player asked for (#96, FR-8) outrank
-    // the bot's key moment, whose detection may finish after either was started.
+    // Nothing automatic replaces a Hint the player asked for while the board is still at its
+    // position: in flight, open, or shown by "Show me" (#96, FR-8). Detection of either side's
+    // move may finish after the Hint was pressed. A hint that failed left nothing to keep.
+    if (hintKept(g)) {
+      log.info({ gameId: g.id, uci: m.uci, keyMoment: moment.kind, kept: "hint" }, "key moment not coached: the player's hint is kept");
+      return;
+    }
+    // The player's own lesson outranks the bot's key moment (review 028).
     const current = g.ask?.kind ?? g.question?.view.kind;
-    if (!LESSON_KINDS.has(moment.kind) && current !== undefined && OUTRANKS_BOT_MOMENT.has(current)) {
-      const what = current === "hint" ? "the player's hint" : "the player's lesson";
-      log.info({ gameId: g.id, uci: m.uci, keyMoment: moment.kind, kept: current }, `key moment not coached: ${what} is kept`);
+    if (!LESSON_KINDS.has(moment.kind) && current !== undefined && LESSON_KINDS.has(current)) {
+      log.info({ gameId: g.id, uci: m.uci, keyMoment: moment.kind, kept: current }, "key moment not coached: the player's lesson is kept");
       return;
     }
     startAsk(g, moment.kind, {
@@ -1081,6 +1088,16 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       attemptFen,
       history: [...m.history, m.uci],
     }, attemptFen);
+  }
+
+  /**
+   * A Hint the player asked for is still on: in flight, open, or shown by "Show me" while its
+   * attemptFen is the current position (#96). At most one of ask and question exists.
+   */
+  function hintKept(g: Game): boolean {
+    if (g.ask) return g.ask.kind === "hint";
+    if (g.question) return g.question.view.kind === "hint";
+    return g.shown?.question.kind === "hint" && samePosition(g.chess.fen(), g.shown.question.attemptFen);
   }
 
   function startAsk(g: Game, kind: TutorKind, request: TutorRequest, attemptFen: string): void {
