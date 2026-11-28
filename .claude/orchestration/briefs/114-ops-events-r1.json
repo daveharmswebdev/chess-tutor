@@ -1,0 +1,38 @@
+{
+  "brief_id": "114-ops-events-r1",
+  "agent": "server-agent",
+  "issue": 82,
+  "base_sha": "5f71b28",
+  "scratch_dir": "/private/tmp/claude-501/-Users-daveharms-personal-workspace-chess-tutor/5bcb7627-d14a-4c70-8640-dc4555c6af58/scratchpad/114-ops-events-r1",
+  "objective": "Build GET /ops/events?date=YYYY-MM-DD in apps/server (#82, FR-31): it serves one UTC day's OpsEvents (the contract in api.ts, version 1), built from the four codes in OPS_EVENT_CODES, from SQLite, with the same auth and date rules as GET /ops/daily-stats. Success = the route, its recording, and tests for every rubric case, with pnpm test and pnpm typecheck green.",
+  "requirements": [
+    "FR-31",
+    "NFR-15",
+    "FR-28",
+    "IR-10",
+    "IR-7",
+    "NFR-12"
+  ],
+  "contract": "Contract (api.ts is in contract_files; do not change it): OPS_EVENT_CODES, OpsEventCode, OpsEvent, OpsEvents. Read their doc comments: they are the spec.\n\nRequirements (docs/requirements.md):\n- FR-31: `GET /ops/events?date=` returns that day's events from a fixed list of codes, each with a timestamp and numeric or ID fields only, demo events marked (FR-28). It requires the shared secret (IR-10).\n- NFR-15 (amended by A9): Anything the app exposes for the dashboard (FR-26, FR-29, FR-31) holds versions, counts and events from a fixed list of codes: no log lines, no free text, no PGN or FEN, no chat text, nothing a player typed.\n- IR-10: OPS_STATS_TOKEN is a runtime env var; unset or blank means the feature is off.\n\nPattern to copy: GET /ops/daily-stats in apps/server/src/app.ts (~line 202-235): opsToken trimmed, 404 when off, bearerMatches (constant time) -> 401, parseStatsDate -> 400 (malformed/future; omitted = yesterday UTC), 503 when no ledger. Reuse those helpers; do not duplicate them.\n\nCoordinator decisions (binding):\n1. tutor.reply and tutor.failed are derived from the existing usage ledger rows (store.ts table usage_events, written by recordUsage in games.ts ~line 719 and ~1096-1103), not recorded twice, so /ops/events always agrees with /ops/daily-stats for the same day. Mapping: a tutor ask row with ok=1 -> {code:\"tutor.reply\", latencyMs: ms}; ok=0 with reason not \"cancelled\" -> {code:\"tutor.failed\", category: reason}; reason \"cancelled\" -> no event; kind \"bot_failed\" -> no event (not in the code list). Use exactly the same row classification stats.ts uses for tutorReplies/errors (share the classification rather than re-deriving it). demo = (source === \"demo\"); at = the row's at.\n2. deploy.live and explorer.unreachable go in a new SQLite table (store schema version 6, CREATE TABLE IF NOT EXISTS like version 4, indexed on at). Columns: at, code (CHECK in the two codes), source ('player'|'demo'), commit (nullable). No free-text column.\n3. deploy.live: at server startup, when the running commit is known (RENDER_GIT_COMMIT trimmed, the same value health.ts uses; read it via one shared helper, don't re-parse) and differs from the commit of the latest stored deploy.live, record one with demo false. Unknown commit (local runs) -> nothing. A restart on the same commit -> nothing new.\n4. explorer.unreachable: when a bot move for a game comes back with source \"engine\" and fallbackReason \"unavailable\" or \"lookup_failed\" (BotMove in packages/chess-core/src/bot.ts), record one, at most once per game (the bot keeps falling back every move once Lichess is down; one event per game is enough). Not when the server runs with no LICHESS_TOKEN (apps/server/src/explorer-env.ts stub, reason no_token): that is configuration, not an outage. demo from the game's source.\n5. Response: OpsEvents {version:1, date, generatedAt, events} with events from both sources merged in time order (ties: stable). Each event object carries only the fields its OpsEvent variant names; a test checks every serialized event's keys against an allowlist per code (NFR-15).\n6. A failed event write logs a warning and never breaks a game or a request (same as recordUsage).\n\nMeasured at base 5f71b28: CI on main green. The gate result at base is in the coordinator's log; if pnpm test fails at base on your machine before you change anything, stop and report it.",
+  "contract_files": [
+    "packages/chess-core/src/api.ts"
+  ],
+  "scope": [
+    "apps/server/**"
+  ],
+  "negative": [
+    "Do not edit files outside scope, docs, config, .github, root files or the lockfile.",
+    "No new dependencies.",
+    "Do not change packages/chess-core or the api.ts contract; report a contract gap instead.",
+    "Do not edit apps/server/src/main.ts unless startup wiring for deploy.live cannot be done any other way (parked PR #89 edits main.ts). If you must, keep it to a few lines and say why in the return.",
+    "No game.started/game.finished or other codes beyond OPS_EVENT_CODES.",
+    "No live network calls; use the existing fakes."
+  ],
+  "rubric": [
+    "Tests first (red then green) for: (a) auth: OPS_STATS_TOKEN unset/blank -> 404; missing or wrong bearer -> 401; valid -> 200; (b) date: malformed or future -> 400; omitted -> yesterday UTC; (c) a tutor ask that succeeds -> tutor.reply with latencyMs; one that fails -> tutor.failed with its category; a cancelled ask and a bot_failed row -> no event; counts agree with /ops/daily-stats for the same seeded day; (d) deploy.live recorded once at startup for a new commit, not again on a restart with the same commit, not when the commit is unknown; (e) explorer.unreachable once per game when the bot falls back with unavailable or lookup_failed, never for few_games/no_moves, never with the no-token stub; (f) demo games' events have demo true, player games' false, deploy.live false; (g) events from another UTC day excluded, events in time order; (h) NFR-15 key allowlist per code over a serialized response; (i) events survive a store reopen (IR-7) and the schema migration leaves existing v5 databases working.",
+    "pnpm test and pnpm typecheck clean from the repo root.",
+    "files_changed lists every file changed in 5f71b28..your head. Commit message references FR-31, NFR-15 and #82."
+  ],
+  "concurrency": "One other spoke runs in parallel: web-agent on #75 (brief 115), touching only apps/web/** (e2e tests with a fake Messages API). No overlap with apps/server. Parked PRs: #89 (issue-44-exchange-tool) edits apps/server/src/main.ts, packages/tutor, evals, prompts; #92 edits evals. Stay out of them. Do not rebase.",
+  "round": 1
+}

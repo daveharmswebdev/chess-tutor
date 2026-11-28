@@ -1,0 +1,36 @@
+{
+  "brief_id": "115-e2e-fake-tutor-r1",
+  "agent": "web-agent",
+  "issue": 75,
+  "base_sha": "5f71b28",
+  "scratch_dir": "/private/tmp/claude-501/-Users-daveharms-personal-workspace-chess-tutor/5bcb7627-d14a-4c70-8640-dc4555c6af58/scratchpad/115-e2e-fake-tutor-r1",
+  "objective": "Make the Playwright e2e suite exercise the tutor without calling Claude (#75): the e2e API server runs with a fake Anthropic Messages API (a small local HTTP stub under apps/web/e2e, reached through ANTHROPIC_BASE_URL) that returns scripted, valid tutor replies. Add specs for key moment -> question -> retry -> try pop-up, and for \"Show me\"; switch try-toast-layout.spec.ts to the real TryToast instead of injected markup. Success = those specs pass under `cd apps/web && CI=1 pnpm exec playwright test`, plus pnpm test and pnpm typecheck green.",
+  "requirements": [
+    "FR-7",
+    "FR-8",
+    "FR-24"
+  ],
+  "contract": "Issue #75, Done when:\n- The e2e server can run with a fake tutor that gives scripted, valid replies, with no real API calls and no cost (FR-7, FR-8, FR-24)\n- At least one e2e spec covers key moment -> question -> retry -> pop-up, and one covers \"Show me\"\n- The try pop-up layout spec renders the real component instead of injecting its markup\n\nCoordinator decision (binding): the fake lives entirely in apps/web, so the production server is untouched. The server builds its client as `new Anthropic()` (apps/server/src/main.ts:162), and the Anthropic TypeScript SDK reads ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY from the environment. So: apps/web/playwright.config.ts starts the stub as a third webServer entry (its own port), and the API server's env gets ANTHROPIC_API_KEY set to a dummy value (e.g. \"e2e-fake\") plus ANTHROPIC_BASE_URL pointing at the stub. Nothing outside apps/web changes. Verify the SDK actually honours ANTHROPIC_BASE_URL in the installed version (node_modules/@anthropic-ai/sdk) before relying on it, and say what you checked in the return.\n\nCurrent playwright.config.ts webServer (base 5f71b28):\n  { command: process.env[\"E2E_API_COMMAND\"] ?? \"pnpm --filter @chess-tutor/server start\", port: API_PORT,\n    env: { PORT: String(API_PORT), DB_PATH: \":memory:\", LICHESS_TOKEN: \"\", ANTHROPIC_API_KEY: \"\" }, ... }\n  The comment there says e2e never calls the API; update it to say it calls only the local stub.\n\nThe stub must:\n- Answer POST /v1/messages the way the tutor's tool loop expects (read packages/tutor/src/session.ts, request.ts, schema.ts and contract.ts read-only to see the request and the reply format it parses). Scripted replies must pass the tutor's own validation (schema, claims check FR-10): the simplest is a reply with no evaluation claims. If the loop needs tool calls first, script them; the evaluations come from the real Stockfish tool results, never from the stub.\n- Pick the reply by request kind (key-moment question, try grading, show-me/reveal, hint), derived from the request, not from hidden test state where avoidable.\n- Refuse anything it doesn't recognise with a clear 4xx so a contract change shows up as a failing test, not a hang.\n- Never be reachable from the production server: it is only started by playwright.config.ts.\n\nBackground: the stopgap apps/web/e2e/try-toast-layout.spec.ts injects TryToast's markup by hand, and a vitest check keeps it in sync; replace that with the real component (and drop the sync check if it is no longer needed). Reviews 072, 075 and 086 found tutor timing races; wait on page state, never on fixed sleeps.\n\nExisting e2e specs: captured, move-notes, play, refresh, try-toast-layout. They must keep passing with the stub on (a tutor now speaking may change their expectations; adjust them only where the tutor's presence is the reason, and say so).",
+  "scope": [
+    "apps/web/**"
+  ],
+  "negative": [
+    "Do not edit files outside scope, docs, config, .github, root files or the lockfile.",
+    "No new dependencies (use node:http for the stub).",
+    "Do not edit apps/server, packages/* or prompts; if the fake cannot work without a server change, stop and report a contract gap.",
+    "No real Claude API calls, ever: no real key in any file or env.",
+    "No fixed sleeps or timeouts as synchronisation; wait on page state."
+  ],
+  "rubric": [
+    "Tests first: write the new specs and see them fail (no tutor) before adding the stub, then green: (a) key moment -> tutor question shown -> wrong try -> told so -> right try -> try pop-up with the result; (b) \"Show me\" reveals the move on the board; (c) try-toast-layout uses the real TryToast; (d) the stub returns 4xx on an unrecognised request (unit or e2e check).",
+    "All e2e specs pass: `cd apps/web && CI=1 pnpm exec playwright test`, run at least 3 times in a row with no flake; report the counts.",
+    "pnpm test and pnpm typecheck clean from the repo root.",
+    "files_changed lists every file changed in 5f71b28..your head. Commit message references FR-7, FR-8, FR-24 and #75."
+  ],
+  "concurrency": "One other spoke runs in parallel: server-agent on #82 (brief 114), touching only apps/server/**. No overlap with apps/web. Parked PR #89 (issue-44-exchange-tool) changes packages/tutor and prompts (v4): your stub must work with the tutor at your base; note in the return any reply-format assumption #89 might break. Do not rebase.",
+  "round": 1,
+  "contract_files": [
+    "packages/tutor/src/contract.ts",
+    "packages/tutor/src/schema.ts"
+  ]
+}

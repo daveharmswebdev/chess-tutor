@@ -1,0 +1,26 @@
+{
+  "brief_id": "116-review-ops-events-r1",
+  "agent": "reviewer",
+  "issue": 82,
+  "base_sha": "9a978df",
+  "scratch_dir": "/private/tmp/claude-501/-Users-daveharms-personal-workspace-chess-tutor/5bcb7627-d14a-4c70-8640-dc4555c6af58/scratchpad/116-review-ops-events-r1",
+  "objective": "Review #82: `git diff 5f71b28..9a978df` (server-agent: apps/server/src app.ts, explorer-env.ts, games.ts, health.ts, new ops-events.ts, stats.ts, store.ts; tests ops-events.test.ts plus SCHEMA_VERSION pin updates in bot-strength, daily-stats, game-survival) for correctness against FR-31, NFR-15 (as amended by A9), FR-28, IR-10, IR-7. Focus: (1) GET /ops/events auth/date/503 rules identical to /ops/daily-stats (shared opsGate; constant-time bearer; 404 when off); (2) tutor.reply/tutor.failed derived from usage_events via classifyUsage, and computeDailyStats now using the same classifier: check daily-stats behaviour is unchanged (cancelled excluded, bot_failed not an event, latency the same ms); (3) schema v6 migration on an existing v5 database and on a fresh one; (4) deploy.live once per new commit at startup, not on same-commit restart, not when unknown/non-hex; (5) explorer.unreachable at most once per game, only for fallbackReason unavailable/lookup_failed, never in engineOnly (no LICHESS_TOKEN); is the engineOnly default from env right, including tests that build the server without the env; (6) NFR-15: no free text can reach a response (category comes from stored reason: can reason ever hold free text?); (7) UTC day boundaries and time ordering across the two sources; (8) event writes never break a game or startup.",
+  "requirements": [
+    "FR-31",
+    "NFR-15",
+    "FR-28",
+    "IR-10",
+    "IR-7"
+  ],
+  "contract": "api.ts (inlined) defines OPS_EVENT_CODES, OpsEvent, OpsEvents. Coordinator decisions in brief 114 (binding): tutor events derived from the usage ledger so they agree with daily-stats; a new ops_events table (at, code CHECK two codes, source, commit; no free text) for deploy.live and explorer.unreachable; deploy.live when RENDER_GIT_COMMIT known and different from the latest stored; explorer.unreachable once per game, not with the no-token stub; failed writes log and continue. main.ts deliberately untouched (parked PR #89 edits it).\nCoordinator verification: git diff --name-only 5f71b28..9a978df = the 11 files above, all apps/server; pnpm test at 9a978df: 1572 passed (1531 at base); typecheck clean.\nSpoke's own minors (already known, don't re-report unless worse than stated): in-memory once-per-game dedupe can repeat after a restart; non-hex RENDER_GIT_COMMIT refused for deploy.live; main.ts env comment stale.\nRead with git diff / git show <sha>:<path> from the main checkout (detached at 9a978df).",
+  "scope": [],
+  "negative": [
+    "Read-only: do not edit, commit, or run anything that writes to the repo."
+  ],
+  "rubric": [
+    "Each finding cites file:line and evidence; reproduce blocking/major with a scratch script outside the repo (in your scratch dir).",
+    "Severities: blocking / major / minor. Summary ends SHIP or NO-SHIP."
+  ],
+  "concurrency": null,
+  "round": 1
+}

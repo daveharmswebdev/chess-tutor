@@ -439,3 +439,14 @@
 {"ts":"2026-11-19T16:04:50.648Z","event":"return_valid","agent_id":"a0f594e2d662048ed","agent_type":"reviewer","via":"handback"}
 {"ts":"2026-11-19T16:06:05.972Z","event":"coordinator_verdict","brief_id":"113-review-bot-strength-server-r1","agent":"reviewer","verdict":"review","reason":"SHIP, 2 minor test gaps (400/403 order unpinned; redundant NaN try/catch)","tokens":44847,"duration_ms":94982}
 {"ts":"2026-11-19T16:09:11.308Z","event":"shipped","issue":84,"pr":93,"part":true}
+{"ts":"2026-11-28T00:58:58.684Z","event":"dispatch","subagent_type":"server-agent","brief_id":"114-ops-events-r1","base_sha":"5f71b28","spoke":true}
+{"ts":"2026-11-28T00:58:59.687Z","event":"dispatch_denied","subagent_type":"web-agent","reason":"Dispatch to web-agent needs a rendered brief. Write .claude/orchestration/briefs/<id>.json and run: node .claude/hooks/delegation.ts render-brief <file>"}
+{"ts":"2026-11-28T00:59:00.300Z","event":"agent_complete","subagent_type":"server-agent","brief_id":"114-ops-events-r1","agent_id":"a8c474709959e276f","status":"async_launched","contract":"pending"}
+{"ts":"2026-11-28T00:59:07.961Z","event":"dispatch","subagent_type":"web-agent","brief_id":"115-e2e-fake-tutor-r1","base_sha":"5f71b28","spoke":true}
+{"ts":"2026-11-28T00:59:08.216Z","event":"agent_complete","subagent_type":"web-agent","brief_id":"115-e2e-fake-tutor-r1","agent_id":"aadeb1ecb0ec18ed2","status":"async_launched","contract":"pending"}
+{"ts":"2026-11-28T01:06:53.544Z","event":"return_valid","agent_id":"a8c474709959e276f","agent_type":"server-agent","via":"handback"}
+{"ts":"2026-11-28T01:07:42.867Z","event":"coordinator_verdict","brief_id":"114-ops-events-r1","agent":"server-agent","verdict":"accepted","reason":"11 files match, 1572 passed + typecheck at 9a978df; brief defect (no_token not visible in BotMove) accepted as engineOnly dep","tokens":117393,"duration_ms":473622}
+{"ts":"2026-11-28T01:08:04.861Z","event":"dispatch","subagent_type":"reviewer","brief_id":"116-review-ops-events-r1","base_sha":"9a978df","spoke":true}
+{"ts":"2026-11-28T01:08:05.088Z","event":"agent_complete","subagent_type":"reviewer","brief_id":"116-review-ops-events-r1","agent_id":"a42526e05e8c3ecf6","status":"async_launched","contract":"pending"}
+{"ts":"2026-11-28T01:09:57.688Z","event":"return_valid","agent_id":"a42526e05e8c3ecf6","agent_type":"reviewer","via":"handback"}
+{"ts":"2026-11-28T01:10:20.657Z","event":"coordinator_verdict","brief_id":"116-review-ops-events-r1","agent":"reviewer","verdict":"review","reason":"SHIP, 5 minor","tokens":54811,"duration_ms":112920}
