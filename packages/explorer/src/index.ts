@@ -1,6 +1,7 @@
 export {
   ExplorerConfigError,
   type ExplorerCache,
+  type ExplorerLookupEvent,
   type ExplorerMove,
   type ExplorerResult,
   type LookupOptions,

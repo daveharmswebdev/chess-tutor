@@ -1,5 +1,5 @@
 import type { BotExplorer } from "@chess-tutor/chess-core";
-import { createExplorerClient, createSqliteExplorerCache, type OutOfBookReason } from "@chess-tutor/explorer";
+import { createExplorerClient, createSqliteExplorerCache, type ExplorerLookupEvent, type OutOfBookReason } from "@chess-tutor/explorer";
 import type { TutorExplorer } from "@chess-tutor/tutor";
 
 export interface BotExplorerSetup {
@@ -45,6 +45,8 @@ export function createBotExplorer(opts: {
   token: string | undefined;
   dbPath: string;
   warn: (message: string) => void;
+  /** Passed to the real client: called once per lookup (#104). The no-token stub never calls it. */
+  onLookup?: (event: ExplorerLookupEvent) => void;
 }): BotExplorerSetup {
   if (!lichessTokenSet(opts.token)) {
     opts.warn(
@@ -55,7 +57,11 @@ export function createBotExplorer(opts: {
   }
   const cache = createSqliteExplorerCache(opts.dbPath);
   try {
-    const explorer = createExplorerClient({ token: opts.token, cache });
+    const explorer = createExplorerClient({
+      token: opts.token,
+      cache,
+      ...(opts.onLookup ? { onLookup: opts.onLookup } : {}),
+    });
     return { explorer, tutorExplorer: explorer, engineOnly: false, close: () => cache.close() };
   } catch (err) {
     cache.close();

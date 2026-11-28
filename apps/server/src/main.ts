@@ -59,7 +59,9 @@ import {
   loadPricing,
   loadTutorConfig,
 } from "./config.ts";
+import { withEngineLog } from "./engine-log.ts";
 import { createBotExplorer, type BotExplorerSetup } from "./explorer-env.ts";
+import { logExplorerLookup } from "./explorer-log.ts";
 import { createHealthProbe } from "./health.ts";
 import { createLogger, loggerSetupFromEnv } from "./logger.ts";
 import { createShutdown } from "./shutdown.ts";
@@ -109,21 +111,33 @@ async function main(): Promise<void> {
     const threads = loadEngineThreads();
     engine = createEngineFromEnv(threads === undefined ? {} : { threads });
     const warnings: string[] = [];
-    explorer = createBotExplorer({ token: env["LICHESS_TOKEN"], dbPath, warn: (m) => warnings.push(m) });
+    explorer = createBotExplorer({
+      token: env["LICHESS_TOKEN"],
+      dbPath,
+      warn: (m) => warnings.push(m),
+      // #104 (IR-8, NFR-17): one "explorer lookup" line per lookup; the event carries no token.
+      onLookup: logExplorerLookup(logger),
+    });
     const bot = createSparringBot({ explorer: explorer.explorer, engine, config: botConfig });
 
     const sharedEngine = engine;
-    const analyzer = {
-      analyze: (fen: string) =>
-        sharedEngine.analyze(fen, { depth: analysis.depth, movetimeMs: analysis.movetimeCapMs, multiPv: analysis.multiPv }),
-    };
+    // #104 (NFR-2): one "engine analysis" line per key-moment analysis and per tutor tool call.
+    const analyzer = withEngineLog(
+      {
+        analyze: (fen: string) =>
+          sharedEngine.analyze(fen, { depth: analysis.depth, movetimeMs: analysis.movetimeCapMs, multiPv: analysis.multiPv }),
+      },
+      logger,
+      "coaching",
+    );
+    const tutorEngine = withEngineLog(sharedEngine, logger, "tutor");
     const tutor = tutorFromEnv(env, { explorer, repertoire, warn: (m) => warnings.push(m) });
 
     const { app } = buildServer({
       bot,
       store,
       // engine: tool calls go through a per-game wrapper that yields to the bot (NFR-3).
-      coaching: { analyzer, engine, ...tutor, thresholds, attemptToleranceCp, repertoire },
+      coaching: { analyzer, engine: tutorEngine, ...tutor, thresholds, attemptToleranceCp, repertoire },
       health: createHealthProbe({ engine, store }),
       ...(webDist ? { webDist } : {}),
       // Trimmed above (review 081): a value pasted with a trailing newline still matches the header.
