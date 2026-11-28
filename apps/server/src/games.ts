@@ -11,6 +11,7 @@ import {
   type GameResult,
   type GameStatus,
   type GameView,
+  type KeyMoment,
   type KeyMomentThresholds,
   type MoveView,
   type SparringBot,
@@ -57,6 +58,52 @@ export interface GameLog {
 }
 
 const SILENT_LOG: GameLog = { info() {}, warn() {}, error() {} };
+
+/** NFR-3: "The bot replies within 2 s, excluding any artificial thinking delay". Slower moves log at warn. */
+export const BOT_MOVE_WARN_MS = 2000;
+
+/**
+ * The numbers behind a bot move, as flat log fields (#101: FR-2, FR-3), so a Loki
+ * "| json | share > 0.1" filter works. No FEN or PGN (NFR-17).
+ */
+function botMoveFields(botMove: BotMove, strength: number): Record<string, unknown> {
+  const fields: Record<string, unknown> = { strength };
+  if (botMove.explorer) {
+    fields.games = botMove.explorer.games;
+    fields.totalGames = botMove.explorer.totalGames;
+    fields.share = botMove.explorer.share;
+  }
+  if (botMove.fallbackReason !== undefined) fields.fallbackReason = botMove.fallbackReason;
+  if (botMove.weakening) {
+    fields.lossCp = botMove.weakening.lossCp;
+    fields.blunder = botMove.weakening.blunder;
+    fields.candidates = botMove.weakening.candidates;
+    fields.temperatureCp = botMove.weakening.temperatureCp;
+    fields.blunderRate = botMove.weakening.blunderRate;
+  }
+  return fields;
+}
+
+/**
+ * The detector's numbers for a key moment, as flat log fields (#102: FR-6, FR-7), with the
+ * threshold it crossed. A quiet move has none: its loss is the detector's own measurement and
+ * is not recomputed here (FR-10). opponent_left_book logs the line name and how many moves the
+ * repertoire expected, never the moves, a FEN or PGN (NFR-17).
+ */
+function keyMomentFields(moment: KeyMoment | null, thresholds: KeyMomentThresholds): Record<string, unknown> {
+  switch (moment?.kind) {
+    case "player_blunder":
+      return { cpLoss: moment.cpLoss, thresholdCp: thresholds.blunderCp };
+    case "missed_win":
+      return { gainCp: moment.gainCp, thresholdCp: thresholds.missedWinCp };
+    case "punish_opponent":
+      return { gainCp: moment.gainCp, thresholdCp: thresholds.punishCp };
+    case "opponent_left_book":
+      return { line: moment.line, expectedCount: moment.expected.length };
+    default:
+      return {};
+  }
+}
 
 /**
  * Ledger reason for an ask the server cancelled itself (#60, review 088): not an error, but its
@@ -1060,7 +1107,12 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       repertoire,
       thresholds: thresholds!,
     });
-    log.info({ gameId: g.id, uci: m.uci, keyMoment: moment?.kind ?? null }, "key-moment detection");
+    // The mover is the side to move in fenBefore.
+    const by = m.fenBefore.split(" ")[1] === g.playerColor ? "player" : "bot";
+    log.info(
+      { gameId: g.id, uci: m.uci, keyMoment: moment?.kind ?? null, by, ...keyMomentFields(moment, thresholds!) },
+      "key-moment detection",
+    );
     if (!moment || !ask) return; // FR-7: a quiet move never reaches the tutor
     if (closed || g.status !== "playing" || !coachingOn()) return; // closed: shutting down (review 065)
     const attemptFen = LESSON_KINDS.has(moment.kind) ? m.fenBefore : m.fenAfter;
@@ -1284,8 +1336,9 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
         const played = recordMove(g, fen, toUci(move));
         g.botThinking = false;
         g.version++;
-        log.info(
-          { gameId: g.id, ms, source: botMove.source, uci: toUci(move), san: move.san },
+        const level = ms > BOT_MOVE_WARN_MS ? "warn" : "info"; // NFR-3
+        log[level](
+          { gameId: g.id, ms, source: botMove.source, uci: toUci(move), san: move.san, ...botMoveFields(botMove, g.strength) },
           "bot move",
         );
         enforceReachable(g);
@@ -1390,6 +1443,7 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       if (g.botThinking) throw new GameError(409, "the bot is thinking");
       const lastPlayer = g.moves.findLastIndex((m) => m.by === "player");
       if (lastPlayer === -1) throw new GameError(409, "the player has no move to take back");
+      const plies = g.moves.length - lastPlayer;
       while (g.moves.length > lastPlayer) {
         g.chess.undo();
         g.moves.pop();
@@ -1397,6 +1451,7 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
         g.fensBefore.pop();
       }
       g.version++;
+      log.info({ gameId: g.id, plies }, "takeback"); // FR-4
       g.botError = null;
       // A question shown by "Show me" survives a takeback landing exactly on its attemptFen (#53).
       if (g.shown && !samePosition(g.chess.fen(), g.shown.question.attemptFen)) g.shown = null;
