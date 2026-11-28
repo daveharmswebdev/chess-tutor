@@ -1,5 +1,5 @@
-// Tutor notes in the move list (#54: FR-25, NFR-14). e2e runs with no Claude key, so no real note
-// can be made end to end (#75 tracks a fake tutor). The API is stubbed with page.route: GET
+// Tutor notes in the move list (#54: FR-25, NFR-14). The notes' text and layout cases (long
+// reveals, cut-off messages) are fixed here, so the API is stubbed with page.route: GET
 // /api/games/<id> and its event stream serve a GameView with moves and notes, as the server sends
 // them since #53. The real move-on flow that creates notes is covered by the server's tests (#53)
 // and the web unit tests (move-notes.test.ts, move-list.test.ts).

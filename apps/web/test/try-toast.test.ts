@@ -75,10 +75,9 @@ describe("try result pop-up: reducer and render (#52)", () => {
     expect(out).toContain("Bf4, correct. The best move");
     expect(out).toContain('role="status"');
     expect(out).toContain('aria-live="polite"');
-    // The markup e2e/try-toast-layout.spec.ts measures, with the full text also in the title.
-    expect(out).toContain('<div class="try-toast-region" role="status" aria-live="polite"><p class="try-toast good"');
+    // The full text is also in the title (a narrow screen may cut the line). The layout is measured
+    // on the real component by e2e/try-toast-layout.spec.ts, so no copy of the markup is kept here (#75).
     expect(out).toContain('title="Bf4, correct. The best move"');
-    expect(out).toContain('<span class="try-toast-mark" aria-hidden="true">✓</span>');
     const p = panel(s);
     expect(p).not.toContain("tutor-attempt");
     expect(p).not.toContain("Bf4, correct");
