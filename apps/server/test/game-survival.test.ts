@@ -456,8 +456,8 @@ describe("schema v1 database", () => {
     expect(onDisk(id)).toMatchObject({ status: "playing" });
   });
 
-  it("is at schema version 5 (v4: the usage ledger, #60; v5: strength, #84)", () => {
-    expect(SCHEMA_VERSION).toBe(5);
+  it("is at schema version 6 (v4: the usage ledger, #60; v5: strength, #84; v6: ops_events, #82)", () => {
+    expect(SCHEMA_VERSION).toBe(6);
   });
 });
 

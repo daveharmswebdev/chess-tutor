@@ -58,6 +58,25 @@ function emptyCounts(gamesStarted: number): UsageCounts {
   };
 }
 
+/**
+ * What one ledger row is, for both /ops/daily-stats and /ops/events (#82: they must agree):
+ * a bot failure; a tutor ask with a validated reply (its ms is the latency); a failed tutor ask
+ * (reason, "unknown" when none was stored); or an ask the server cancelled itself, which is not an
+ * error (review 088). Every kind but bot_failed still counts its tokens in the daily stats.
+ */
+export type UsageClass =
+  | { type: "bot_failed" }
+  | { type: "reply"; ms: number }
+  | { type: "error"; reason: string }
+  | { type: "cancelled" };
+
+export function classifyUsage(e: UsageEvent): UsageClass {
+  if (e.kind === BOT_FAILED) return { type: "bot_failed" };
+  if (e.ok) return { type: "reply", ms: e.ms };
+  if (e.reason === CANCELLED) return { type: "cancelled" };
+  return { type: "error", reason: e.reason ?? "unknown" };
+}
+
 export interface DailyStatsInput {
   date: string;
   generatedAt: string;
@@ -87,17 +106,16 @@ export function computeDailyStats(input: DailyStatsInput): DailyStats {
   for (const e of input.events) {
     const source: GameSource = e.source === "demo" ? "demo" : "player";
     const c = counts[source];
-    if (e.kind === BOT_FAILED) {
+    const kind = classifyUsage(e);
+    if (kind.type === "bot_failed") {
       c.errors[BOT_FAILED] = (c.errors[BOT_FAILED] ?? 0) + 1;
       continue;
     }
-    if (e.ok) {
+    if (kind.type === "reply") {
       c.tutorReplies++;
-      latencies[source].push(e.ms);
-    } else if (e.reason !== CANCELLED) {
-      // An ask the server cancelled itself is not an error; its tokens still count below (review 088).
-      const reason = e.reason ?? "unknown";
-      c.errors[reason] = (c.errors[reason] ?? 0) + 1;
+      latencies[source].push(kind.ms);
+    } else if (kind.type === "error") {
+      c.errors[kind.reason] = (c.errors[kind.reason] ?? 0) + 1;
     }
     c.claude.requests += e.requests;
     c.claude.inputTokens += e.inputTokens;

@@ -253,8 +253,8 @@ function createSqliteGameStoreGet(id: string) {
 }
 
 describe("schema v5: the strength column (#84, NFR-14)", () => {
-  it("is at schema version 5", () => {
-    expect(SCHEMA_VERSION).toBe(5);
+  it("is at schema version 6 (v5 added strength; v6, #82, added ops_events)", () => {
+    expect(SCHEMA_VERSION).toBe(6);
   });
 
   it("a v4 database migrates to v5; rows without a strength read back as 1400 and play at 1400", async () => {
@@ -284,7 +284,7 @@ describe("schema v5: the strength column (#84, NFR-14)", () => {
 
     const b = boot("b");
     const check = new DatabaseSync(dbPath);
-    expect((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(5);
+    expect((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(SCHEMA_VERSION);
     expect(check.prepare("PRAGMA table_info(games)").all().map((c) => String(c["name"]))).toContain("strength");
     check.close();
     expect(b.store.get("old-1")).toMatchObject({ status: "playing", strength: 1400 });
@@ -303,10 +303,10 @@ describe("schema v5: the strength column (#84, NFR-14)", () => {
     expect(c.store.get("old-2")?.strength).toBe(1400);
   });
 
-  it("a database newer than v5 is still refused", () => {
+  it("a database newer than this code knows is still refused", () => {
     const db = new DatabaseSync(dbPath);
-    db.exec("PRAGMA user_version = 6");
+    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
     db.close();
-    expect(() => createSqliteGameStore(dbPath)).toThrow(/schema version 6/);
+    expect(() => createSqliteGameStore(dbPath)).toThrow(new RegExp(`schema version ${SCHEMA_VERSION + 1}`));
   });
 });

@@ -20,8 +20,11 @@ export interface HealthEngine {
   analyze(fen: string, opts?: AnalyzeOptions): Promise<unknown>;
 }
 
-/** Trimmed `RENDER_GIT_COMMIT` (set by Render on the running service), or null if unset or blank. */
-function commitFromEnv(): string | null {
+/**
+ * The commit the server is running: trimmed `RENDER_GIT_COMMIT` (set by Render on the running
+ * service), or null if unset or blank. Shared by the health probe (FR-26) and deploy.live (#82).
+ */
+export function runningCommit(): string | null {
   const raw = process.env.RENDER_GIT_COMMIT?.trim();
   return raw ? raw : null;
 }
@@ -46,7 +49,7 @@ export function createHealthProbe(deps: {
   commit?: string | null;
 }): HealthProbe {
   const timeoutMs = deps.timeoutMs ?? DEFAULT_HEALTH_TIMEOUT_MS;
-  const commit = deps.commit !== undefined ? deps.commit : commitFromEnv();
+  const commit = deps.commit !== undefined ? deps.commit : runningCommit();
   let inFlight: Promise<void> | null = null;
 
   function search(): Promise<void> {

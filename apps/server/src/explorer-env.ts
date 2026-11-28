@@ -29,6 +29,14 @@ export const NO_TOKEN_TUTOR_EXPLORER: TutorExplorer = {
 };
 
 /**
+ * True when LICHESS_TOKEN is set (not blank), i.e. the bot uses the real explorer. False means the
+ * no-token stub (engine-only). Only the presence is checked; the value is never read further.
+ */
+export function lichessTokenSet(token: string | undefined): token is string {
+  return token !== undefined && token.trim() !== "";
+}
+
+/**
  * The bot's explorer from LICHESS_TOKEN. With a token: the real Lichess client with a
  * SQLite cache in the server database. Without one (unset, empty or blank): one warning
  * and the no-token stub, so the server still runs (and e2e tests make no network calls).
@@ -38,7 +46,7 @@ export function createBotExplorer(opts: {
   dbPath: string;
   warn: (message: string) => void;
 }): BotExplorerSetup {
-  if (opts.token === undefined || opts.token.trim() === "") {
+  if (!lichessTokenSet(opts.token)) {
     opts.warn(
       "LICHESS_TOKEN is not set: the sparring bot plays engine-only (no opening explorer). " +
         "Add LICHESS_TOKEN to .env to enable human-like opening moves.",
