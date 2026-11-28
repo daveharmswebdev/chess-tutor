@@ -450,3 +450,10 @@
 {"ts":"2026-11-28T01:08:05.088Z","event":"agent_complete","subagent_type":"reviewer","brief_id":"116-review-ops-events-r1","agent_id":"a42526e05e8c3ecf6","status":"async_launched","contract":"pending"}
 {"ts":"2026-11-28T01:09:57.688Z","event":"return_valid","agent_id":"a42526e05e8c3ecf6","agent_type":"reviewer","via":"handback"}
 {"ts":"2026-11-28T01:10:20.657Z","event":"coordinator_verdict","brief_id":"116-review-ops-events-r1","agent":"reviewer","verdict":"review","reason":"SHIP, 5 minor","tokens":54811,"duration_ms":112920}
+{"ts":"2026-11-28T01:16:05.388Z","event":"return_invalid","agent_id":"aadeb1ecb0ec18ed2","agent_type":"web-agent","attempt":1,"errors":["/brief_defects/0: must be string"]}
+{"ts":"2026-11-28T01:16:33.994Z","event":"return_valid","agent_id":"aadeb1ecb0ec18ed2","agent_type":"web-agent","via":"handback"}
+{"ts":"2026-11-28T01:18:12.843Z","event":"coordinator_verdict","brief_id":"115-e2e-fake-tutor-r1","agent":"web-agent","verdict":"accepted","reason":"11 files apps/web match; rebased a1edbc7 on 233efee: 1581 passed, typecheck, e2e 18/18; brief defect (no try-grading request kind) accepted","tokens":192535,"duration_ms":1046164}
+{"ts":"2026-11-28T01:18:18.454Z","event":"dispatch","subagent_type":"reviewer","brief_id":"117-review-e2e-fake-tutor-r1","base_sha":"a1edbc7","spoke":true}
+{"ts":"2026-11-28T01:18:18.692Z","event":"agent_complete","subagent_type":"reviewer","brief_id":"117-review-e2e-fake-tutor-r1","agent_id":"a0de0ee1fbefbf2cc","status":"async_launched","contract":"pending"}
+{"ts":"2026-11-28T01:22:43.246Z","event":"return_valid","agent_id":"a0de0ee1fbefbf2cc","agent_type":"reviewer","via":"handback"}
+{"ts":"2026-11-28T01:23:35.906Z","event":"coordinator_verdict","brief_id":"117-review-e2e-fake-tutor-r1","agent":"reviewer","verdict":"review","reason":"SHIP; 1 major (reuseExistingServer) fixed inline by coordinator, 4 minor","tokens":64630,"duration_ms":264895}

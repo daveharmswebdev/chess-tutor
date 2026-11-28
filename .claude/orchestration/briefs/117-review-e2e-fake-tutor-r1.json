@@ -1,0 +1,24 @@
+{
+  "brief_id": "117-review-e2e-fake-tutor-r1",
+  "agent": "reviewer",
+  "issue": 75,
+  "base_sha": "a1edbc7",
+  "scratch_dir": "/private/tmp/claude-501/-Users-daveharms-personal-workspace-chess-tutor/5bcb7627-d14a-4c70-8640-dc4555c6af58/scratchpad/117-review-e2e-fake-tutor-r1",
+  "objective": "Review #75: `git diff 233efee..a1edbc7` (web-agent, rebased: apps/web/e2e/fake-tutor/{fake-anthropic,main}.ts, playwright.config.ts, new specs tutor-try and tutor-show-me, tutor-helpers.ts, try-toast-layout.spec.ts now on the real TryToast, play.spec.ts and move-notes.spec.ts adjustments, test/fake-anthropic.test.ts, test/try-toast.test.ts). Focus: (1) no path can reach the real Claude API or spend money: env overrides (ANTHROPIC_API_KEY dummy, ANTHROPIC_AUTH_TOKEN empty, ANTHROPIC_BASE_URL), .env precedence, and especially reuseExistingServer: !ci on the API server: locally an already-running server on 3101 with a real key would now get tutor requests from the new specs; judge severity and propose the fix; (2) the stub never ships with or is reachable from the production server (bound 127.0.0.1, only started by playwright.config.ts, not imported by apps/server or the vite build); (3) the specs really cover key moment -> question -> wrong try -> right try -> pop-up, and Show me, waiting only on page state (no fixed sleeps), and are not flaky by design (bot strength 2500 via POST body rewrite, Stockfish-chosen mistake >= 300 cp); (4) scripted replies pass the tutor's real validation rather than a weakened path, and the stub refuses unknown requests with 4xx instead of hanging; (5) try-toast-layout now exercises the real TryToast; dropping the markup-sync assertions in try-toast.test.ts loses nothing still needed; (6) play.spec.ts's changed expectations are justified by the tutor being on.",
+  "requirements": [
+    "FR-7",
+    "FR-8",
+    "FR-24"
+  ],
+  "contract": "Coordinator decision (brief 115, binding): the fake is entirely in apps/web, reached via ANTHROPIC_BASE_URL, because the server builds new Anthropic() (apps/server/src/main.ts:162) and SDK 1.6.0 reads ANTHROPIC_BASE_URL/ANTHROPIC_API_KEY. No apps/server or packages changes.\nCoordinator verification: git diff --name-only 5f71b28..690194a = the 11 files, all apps/web; rebased onto main as a1edbc7 with no conflicts; at a1edbc7 pnpm test 1581 passed, typecheck clean, `cd apps/web && CI=1 pnpm exec playwright test --retries=0` 18 passed (spoke: 3 consecutive passes).\nSpoke's brief defect, accepted: no tutor request grades a try (server grades with its engine), so the stub handles key_moment kinds and hint with its analyze_position tool round.\nKnown, don't re-report: a bot key moment can replace a Hint question (games.ts ~1031; will be triaged separately); the stub couples to the request/reply format that parked PR #89 may change (expected to fail loudly with 400).\nRead with git diff / git show <sha>:<path> from the main checkout (detached at a1edbc7). You may run the unit tests and the e2e suite.",
+  "scope": [],
+  "negative": [
+    "Read-only: do not edit, commit, or run anything that writes to the repo."
+  ],
+  "rubric": [
+    "Each finding cites file:line and evidence; reproduce blocking/major with a scratch script outside the repo (in your scratch dir).",
+    "Severities: blocking / major / minor. Summary ends SHIP or NO-SHIP."
+  ],
+  "concurrency": null,
+  "round": 1
+}
