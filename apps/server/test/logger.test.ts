@@ -60,18 +60,37 @@ async function fakeLoki(status = 204): Promise<{ origin: string; received: Recei
   return { origin: `http://127.0.0.1:${port}`, received, server };
 }
 
-/** Ends the logger's transport and waits for its worker to finish (pino-loki sends its last batch). */
-async function closeHandle(handle: LoggerHandle): Promise<void> {
+interface Closable {
+  closed?: boolean;
+  once(event: "close", fn: () => void): unknown;
+  end(): unknown;
+}
+
+/**
+ * Ends the logger's transport and waits for its worker to finish (pino-loki sends its last
+ * batch). Rejects when the worker does not close in time: a leaked worker fails the test.
+ */
+async function closeHandle(handle: { transport: Closable | null }, ms = 5_000): Promise<void> {
   const t = handle.transport;
-  if (!t) return;
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, 5_000);
+  if (!t || t.closed) return;
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`the log transport did not close within ${ms} ms`)), ms);
     t.once("close", () => {
       clearTimeout(timer);
       resolve();
     });
     t.end();
   });
+}
+
+/** Silences pino-loki's worker-side push errors (a fake Loki that fails on purpose). */
+function quiet(setup: ReturnType<typeof loggerSetupFromEnv>) {
+  if (setup.loki) setup.loki = { ...setup.loki, silenceErrors: true };
+  return setup;
+}
+
+function noticeCount(spy: { mock: { calls: unknown[][] } }): number {
+  return spy.mock.calls.filter((c) => String(c[0]).startsWith("log shipping:")).length;
 }
 
 /**
@@ -213,8 +232,7 @@ describe("shipping to a fake Loki (IR-11)", () => {
   it("(e) Loki answering 500: logging goes on, stdout still gets the lines", async () => {
     const loki = await fakeLoki(500);
     const file = join(tempDir(), "out.log");
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const handle = createLogger(fastSetup({ [URL_VAR]: loki.origin, [USER_VAR]: USER, [TOKEN_VAR]: TOKEN }), {
+    const handle = createLogger(quiet(fastSetup({ [URL_VAR]: loki.origin, [USER_VAR]: USER, [TOKEN_VAR]: TOKEN })), {
       destination: file,
     });
     expect(() => {
@@ -231,7 +249,7 @@ describe("shipping to a fake Loki (IR-11)", () => {
     const loki = await fakeLoki();
     await new Promise<void>((resolve) => loki.server.close(() => resolve()));
     const file = join(tempDir(), "out.log");
-    const handle = createLogger(loggerSetupFromEnv({ [URL_VAR]: loki.origin, [USER_VAR]: USER, [TOKEN_VAR]: TOKEN }), {
+    const handle = createLogger(quiet(loggerSetupFromEnv({ [URL_VAR]: loki.origin, [USER_VAR]: USER, [TOKEN_VAR]: TOKEN })), {
       destination: file,
     });
     expect(() => handle.logger.error({ gameId: "g-down" }, "line while Loki is down")).not.toThrow();
@@ -255,6 +273,70 @@ describe("shipping to a fake Loki (IR-11)", () => {
     expect(written).not.toContain(basic);
     stderr.mockRestore();
     await closeHandle(handle);
+  });
+
+  it("the transport worker dying: later lines still reach stdout, nothing throws, one stderr notice", async () => {
+    const loki = await fakeLoki();
+    const file = join(tempDir(), "out.log");
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const handle = createLogger(fastSetup({ [URL_VAR]: loki.origin, [USER_VAR]: USER, [TOKEN_VAR]: TOKEN }), {
+      destination: file,
+    });
+    handle.logger.info({ gameId: "g-before" }, "before the crash");
+    await waitFor(() => loki.received.some((r) => r.body.includes("g-before")));
+    const worker = (handle.transport as unknown as { worker: { terminate(): Promise<number> } }).worker;
+    await worker.terminate();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(() => {
+      handle.logger.info("AFTER CRASH line 1");
+      handle.logger.error({ gameId: "g1" }, "AFTER CRASH line 2");
+      handle.logger.warn({ gameId: "g1" }, "AFTER CRASH line 3");
+    }).not.toThrow();
+    await new Promise((r) => setTimeout(r, 50));
+    handle.logger.flush();
+    const out = lines(file);
+    expect(out.map((l) => l["msg"])).toEqual(
+      expect.arrayContaining(["before the crash", "AFTER CRASH line 1", "AFTER CRASH line 2", "AFTER CRASH line 3"]),
+    );
+    expect(noticeCount(stderr)).toBe(1);
+    const notice = stderr.mock.calls.map((c) => String(c[0])).find((t) => t.startsWith("log shipping:"))!;
+    expect(notice).toMatch(/stdout/);
+    expect(notice).not.toContain(TOKEN);
+    stderr.mockRestore();
+    await closeHandle(handle);
+  });
+
+  it("healthy: stdout and Loki both get every line at LOG_LEVEL, none below it", async () => {
+    const loki = await fakeLoki();
+    const file = join(tempDir(), "out.log");
+    const handle = createLogger(
+      fastSetup({ [URL_VAR]: loki.origin, [USER_VAR]: USER, [TOKEN_VAR]: TOKEN, LOG_LEVEL: "debug" }),
+      { destination: file },
+    );
+    handle.logger.trace({ gameId: "lv" }, "lv-trace");
+    handle.logger.debug({ gameId: "lv" }, "lv-debug");
+    handle.logger.info({ gameId: "lv" }, "lv-info");
+    handle.logger.error({ gameId: "lv" }, "lv-error");
+    const shipped = () =>
+      loki.received.flatMap((r) =>
+        (JSON.parse(r.body) as { streams: { values: [string, string][] }[] }).streams.flatMap((st) =>
+          st.values.map(([, l]) => (JSON.parse(l) as { msg?: string }).msg),
+        ),
+      );
+    await waitFor(() => shipped().includes("lv-error") && shipped().includes("lv-debug"));
+    await new Promise((r) => setTimeout(r, 250));
+    await closeHandle(handle);
+    expect(shipped().filter((m) => m?.startsWith("lv-")).sort()).toEqual(["lv-debug", "lv-error", "lv-info"]);
+    expect(lines(file).map((l) => l["msg"]).filter((m) => String(m).startsWith("lv-")).sort()).toEqual([
+      "lv-debug",
+      "lv-error",
+      "lv-info",
+    ]);
+  });
+
+  it("closeHandle fails when the worker never closes (a leaked worker)", async () => {
+    const leaked = { transport: { closed: false, once: () => undefined, end: () => undefined } };
+    await expect(closeHandle(leaked, 100)).rejects.toThrow(/did not close/);
   });
 
   it("transportErrorMessage scrubs the given secrets", () => {
@@ -283,7 +365,16 @@ describe("NFR-17: no secrets in log content", () => {
         err,
         token: "top-token-secret",
         nested: { apiKey: "nested-apikey-secret", deeper: { api_key: "deep-api_key-secret", password: "pw-secret" } },
-        req: { headers: { authorization: "Basic aaa-secret", cookie: "c=cookie2-secret", "x-api-key": "hdr-secret" } },
+        req: {
+          headers: {
+            authorization: "Basic aaa-secret",
+            cookie: "c=cookie2-secret",
+            "x-api-key": "hdr-secret",
+            "x-demo-token": "demo-hdr-secret",
+            "x-ops-token": "ops-hdr-secret",
+          },
+        },
+        headers: { "x-demo-token": "demo-top-secret" },
       },
       "tutor ask threw",
     );
@@ -303,6 +394,9 @@ describe("NFR-17: no secrets in log content", () => {
       "aaa-secret",
       "cookie2-secret",
       "hdr-secret",
+      "demo-hdr-secret",
+      "ops-hdr-secret",
+      "demo-top-secret",
     ]) {
       expect(text, secret).not.toContain(secret);
     }

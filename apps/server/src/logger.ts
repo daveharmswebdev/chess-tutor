@@ -1,15 +1,18 @@
 /**
  * The server's pino logger (#81: IR-11, NFR-17, NFR-12, NFR-13).
  *
- * Always: pino JSON lines on stdout (Render's log viewer), at LOG_LEVEL (default info).
- * With GRAFANA_LOKI_URL, GRAFANA_LOKI_USER and GRAFANA_LOKI_TOKEN all set (not blank after
- * trimming), the same lines also go to Grafana Cloud Logs (Loki) through pino-loki in a worker
- * thread, labelled app="chess-tutor" and env=APP_ENV. A partial set is one warning naming the
- * missing variables and nothing is sent. A failure to ship never stops the server: pino-loki
- * drops the batch with a console error, and a transport error is reported to stderr.
+ * Always: pino JSON lines on stdout (Render's log viewer), at LOG_LEVEL (default info), written
+ * synchronously on the main thread. With GRAFANA_LOKI_URL, GRAFANA_LOKI_USER and
+ * GRAFANA_LOKI_TOKEN all set (not blank after trimming), the same lines also go to Grafana Cloud
+ * Logs (Loki) through pino-loki in a worker thread (pino.multistream), labelled
+ * app="chess-tutor" and env=APP_ENV. A partial set is one warning naming the missing variables
+ * and nothing is sent. A failure to ship never stops the server or stdout: pino-loki drops a
+ * failed batch with a console error, and if the worker itself fails, shipping stops for the
+ * rest of the process with one notice on stderr while stdout goes on.
  *
- * NFR-17: secrets never reach a log line. Redaction covers authorization, cookie and x-api-key
- * headers and fields named token, apiKey, api_key, password or secret near the top of a log
+ * NFR-17: secrets never reach a log line. Redaction covers authorization, cookie, x-api-key,
+ * x-demo-token and x-ops-token headers and fields named token, apiKey, api_key, password or
+ * secret near the top of a log
  * object; the err serializer scrubs those at any depth and replaces headers, request, response
  * and config on errors (an Anthropic SDK error carries its response headers).
  */
@@ -26,6 +29,8 @@ const LOKI_VARS = [LOKI_URL_VAR, LOKI_USER_VAR, LOKI_TOKEN_VAR] as const;
 export const LOKI_BATCH_INTERVAL_S = 5;
 /** pino-loki's own cap: when Loki is down, the oldest buffered lines are dropped first. */
 export const LOKI_MAX_BUFFER = 10_000;
+/** Per-push timeout. Exit waits at most 10 s for the worker; Render's grace period is 30 s. */
+export const LOKI_TIMEOUT_MS = 5_000;
 
 export const REDACTED = "[Redacted]";
 
@@ -66,7 +71,8 @@ export function loggerSetupFromEnv(env: NodeJS.ProcessEnv): LoggerSetup {
       basicAuth: { username: user, password: token },
       labels: { app: "chess-tutor", env: env["APP_ENV"]?.trim() || "development" },
       batching: { interval: LOKI_BATCH_INTERVAL_S, maxBufferSize: LOKI_MAX_BUFFER },
-      timeout: 10_000,
+      // Well under thread-stream's 10 s end() wait at exit, so the last batch has time to go.
+      timeout: LOKI_TIMEOUT_MS,
     },
     warning: null,
   };
@@ -78,7 +84,9 @@ export function loggerSetupFromEnv(env: NodeJS.ProcessEnv): LoggerSetup {
 const SECRET_KEYS = ["token", "apiKey", "api_key", "password", "secret", "authorization", "cookie", "x-api-key"];
 /** Whole sub-objects of an error that carry request or response details. */
 const ERROR_DETAIL_KEYS = ["headers", "request", "response", "config"];
-const SECRET_SET = new Set(SECRET_KEYS.map((k) => k.toLowerCase()));
+/** Request headers that carry credentials (IR-10: DEMO_TOKEN, OPS_STATS_TOKEN). */
+const SECRET_HEADERS = ["authorization", "cookie", "set-cookie", "x-api-key", "x-demo-token", "x-ops-token", "x-ops-stats-token"];
+const SECRET_SET = new Set([...SECRET_KEYS, ...SECRET_HEADERS].map((k) => k.toLowerCase()));
 const DETAIL_SET = new Set(ERROR_DETAIL_KEYS);
 
 function pathKey(key: string): string {
@@ -96,7 +104,7 @@ export function redactPaths(): string[] {
     }
   }
   for (const prefix of ["", "*", "*.*"]) {
-    for (const header of ["authorization", "cookie", "set-cookie", "x-api-key"]) {
+    for (const header of SECRET_HEADERS) {
       const p = `${prefix}${prefix ? "." : ""}headers${pathKey(header)}`;
       paths.push(p);
     }
@@ -141,46 +149,71 @@ export interface LoggerHandle {
   transport: LogTransport | null;
 }
 
-/** A transport error for stderr, with every given secret replaced. */
+/** The one stderr notice when the transport fails, with every given secret replaced. */
 export function transportErrorMessage(err: unknown, secrets: readonly string[]): string {
   let text = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   for (const s of secrets) if (s !== "") text = text.split(s).join(REDACTED);
-  return `log shipping: the Grafana log transport failed; logging to stdout goes on (${text})\n`;
+  return `log shipping: the Grafana log transport stopped; no more lines go to Grafana until the server restarts, stdout logging goes on (${text})\n`;
 }
 
 const PINO_LOKI_PATH = createRequire(import.meta.url).resolve("pino-loki");
 
 /**
- * The pino logger for a setup. `destination` replaces stdout (fd 1), for tests. With Loki on,
- * both targets get every line at the setup's level; a transport error is written to stderr
- * without the token and never thrown. A setup warning is logged once at warn.
+ * The pino logger for a setup. `destination` replaces stdout (fd 1), for tests. Stdout is always
+ * a sync pino.destination on this thread. With Loki on, a pino.multistream also writes every
+ * line at the setup's level to the pino-loki worker. The first transport error (or an early
+ * close) stops writes to the worker and prints one notice to stderr without the token; nothing
+ * is thrown and stdout is unaffected. A setup warning is logged once at warn.
  */
 export function createLogger(setup: LoggerSetup, opts: { destination?: number | string } = {}): LoggerHandle {
   const destination = opts.destination ?? 1;
   const options = loggerOptions(setup.level);
   let handle: LoggerHandle;
+  const stdout = pino.destination({ dest: destination, sync: true });
   if (setup.loki === null) {
-    handle = { logger: pino(options, pino.destination({ dest: destination, sync: true })), transport: null };
+    handle = { logger: pino(options, stdout), transport: null };
   } else {
     const loki = setup.loki;
-    const transport = pino.transport<Record<string, unknown>>({
-      targets: [
-        { target: "pino/file", level: setup.level, options: { destination, mkdir: true } },
-        { target: PINO_LOKI_PATH, level: setup.level, options: { ...loki } },
-      ],
-    });
+    const transport = pino.transport<LokiOptions>({ target: PINO_LOKI_PATH, options: { ...loki } });
     const auth = loki.basicAuth;
     const secrets = auth
       ? [auth.password, Buffer.from(`${auth.username}:${auth.password}`).toString("base64")]
       : [];
-    transport.on("error", (err: unknown) => {
+    let stopped = false;
+    let ending = false;
+    const stop = (err: unknown) => {
+      if (stopped) return;
+      stopped = true;
+      if (ending) return; // our own end() at exit: not a failure
       try {
         process.stderr.write(transportErrorMessage(err, secrets));
       } catch {
         // Reporting must never throw either.
       }
-    });
-    handle = { logger: pino(options, transport), transport };
+    };
+    transport.on("error", stop);
+    transport.on("close", () => stop(new Error("the log transport closed")));
+    const end = transport.end.bind(transport);
+    transport.end = () => {
+      ending = true;
+      return end();
+    };
+    // Writes stop at the first failure, so a dead worker costs nothing per log call.
+    const toLoki = {
+      write(line: string): void {
+        if (stopped || ending) return;
+        try {
+          transport.write(line);
+        } catch (err) {
+          stop(err);
+        }
+      },
+    };
+    const streams = pino.multistream([
+      { level: setup.level as pino.Level, stream: stdout },
+      { level: setup.level as pino.Level, stream: toLoki },
+    ]);
+    handle = { logger: pino(options, streams), transport };
   }
   if (setup.warning) handle.logger.warn(setup.warning);
   return handle;
