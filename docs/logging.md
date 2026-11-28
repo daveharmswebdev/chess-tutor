@@ -31,6 +31,7 @@ If only one or two are set, the server logs one warning that names the missing o
 | How often detection failed, per hour | `sum(count_over_time({app="chess-tutor"} \|= "key-moment detection failed" [1h]))` |
 | Tutor failures, by reason | `sum by (reason) (count_over_time({app="chess-tutor"} \| json \| msg="tutor failed" [1d]))` |
 | Bot problems | `{app="chess-tutor"} \|~ "bot (failed\|returned an illegal)"` |
+| Health check failures (outages) | `{app="chess-tutor"} \| json \| msg="health check failed"` (a passing check writes nothing, #100) |
 | Server starts (deploys and restarts) | `{app="chess-tutor"} \|= "game server ready"` |
 
 The free tier keeps logs for 14 days and allows 50 GB a month. This app writes far less than that.
