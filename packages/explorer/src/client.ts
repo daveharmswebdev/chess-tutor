@@ -2,6 +2,7 @@ import { parseExplorerResponse } from "./schema.ts";
 import {
   ExplorerConfigError,
   type ExplorerCache,
+  type ExplorerLookupEvent,
   type ExplorerResult,
   type LookupOptions,
   type OutOfBookReason,
@@ -30,6 +31,19 @@ export interface ExplorerClientOptions {
   baseUrl?: string;
   /** How many candidate moves to ask for. Default 12. */
   moves?: number;
+  /**
+   * Called once for every lookup() that resolves (none for one that rejects), after the
+   * result settles. For logging only: an exception it throws (or a rejected promise it
+   * returns) is swallowed and never changes the lookup result.
+   */
+  onLookup?: (event: ExplorerLookupEvent) => void;
+}
+
+/** What run()/request() observed for one lookup; turned into an ExplorerLookupEvent. */
+interface LookupTrace {
+  cache: "hit" | "miss" | "cooldown";
+  status?: number;
+  backoffMs?: number;
 }
 
 export interface ExplorerClient {
@@ -130,7 +144,7 @@ export function createExplorerClient(opts: ExplorerClientOptions): ExplorerClien
     }
   }
 
-  async function request(fen: string, options: LookupOptions): Promise<Outcome> {
+  async function request(fen: string, options: LookupOptions, trace: LookupTrace): Promise<Outcome> {
     const { ratings, speeds } = sortedOptions(options);
     const params = new URLSearchParams({
       fen: tidyFen(fen),
@@ -173,6 +187,7 @@ export function createExplorerClient(opts: ExplorerClientOptions): ExplorerClien
     } finally {
       clearTimeout(timer);
     }
+    trace.status = res.status;
 
     if (res.status === 401) {
       throw new ExplorerConfigError(
@@ -195,18 +210,25 @@ export function createExplorerClient(opts: ExplorerClientOptions): ExplorerClien
     return result ? { kind: "ok", result } : { kind: "unavailable", reason: "bad_response" };
   }
 
-  async function run(key: string, fen: string, options: LookupOptions): Promise<ExplorerResult> {
+  async function run(key: string, fen: string, options: LookupOptions, trace: LookupTrace): Promise<ExplorerResult> {
     const cached = cacheGet(key);
-    if (cached) return cached;
-    if (now() < cooldownUntil) return outOfBook(cooldownReason);
+    if (cached) {
+      trace.cache = "hit";
+      return cached;
+    }
+    if (now() < cooldownUntil) {
+      trace.cache = "cooldown";
+      return outOfBook(cooldownReason);
+    }
 
-    const outcome = await request(fen, options);
+    const outcome = await request(fen, options, trace);
     if (outcome.kind === "unavailable") {
       const pause =
         outcome.retryAfterMs ?? (outcome.reason === "bad_response" ? undefined : failureCooldownMs);
       if (pause !== undefined) {
         cooldownUntil = now() + pause;
         cooldownReason = outcome.reason;
+        trace.backoffMs = pause;
       }
       return outOfBook(outcome.reason);
     }
@@ -214,8 +236,38 @@ export function createExplorerClient(opts: ExplorerClientOptions): ExplorerClien
     return outcome.result;
   }
 
+  const onLookup = opts.onLookup;
+
+  /** Report one lookup. Never throws, and never lets an async callback reject unhandled. */
+  function emit(cacheState: ExplorerLookupEvent["cache"], started: number, result: ExplorerResult, trace?: LookupTrace): void {
+    if (!onLookup) return;
+    try {
+      // Only these fields, built explicitly: no token, URL, headers or FEN (NFR-12, NFR-17).
+      const event: ExplorerLookupEvent = { cache: cacheState, ms: now() - started };
+      if (trace?.status !== undefined) event.status = trace.status;
+      if (result.unavailable !== undefined) event.unavailable = result.unavailable;
+      if (trace?.backoffMs !== undefined) event.backoffMs = trace.backoffMs;
+      const returned: unknown = onLookup(event);
+      if (returned instanceof Promise) returned.catch(() => {});
+    } catch {
+      // A failing logger must never change a lookup.
+    }
+  }
+
+  /**
+   * Attach a report to a lookup: the owner's (with its trace) or a waiter that joined it
+   * (no trace: "shared"). A rejection passes through with no event.
+   */
+  function reported(p: Promise<ExplorerResult>, started: number, trace?: LookupTrace): Promise<ExplorerResult> {
+    return p.then((result) => {
+      emit(trace?.cache ?? "shared", started, result, trace);
+      return result;
+    });
+  }
+
   return {
     lookup(fen, options) {
+      const started = onLookup ? now() : 0;
       // Always a Promise: nothing in here may throw synchronously at the caller.
       let key: string;
       try {
@@ -224,18 +276,22 @@ export function createExplorerClient(opts: ExplorerClientOptions): ExplorerClien
         return Promise.reject(e);
       }
       const cached = cacheGet(key);
-      if (cached) return Promise.resolve(cached);
+      if (cached) {
+        emit("hit", started, cached);
+        return Promise.resolve(cached);
+      }
       const existing = inFlight.get(key);
-      if (existing) return existing;
+      if (existing) return onLookup ? reported(existing, started) : existing;
 
-      const p = queue.then(() => run(key, fen, options));
+      const trace: LookupTrace = { cache: "miss" };
+      const p = queue.then(() => run(key, fen, options, trace));
       queue = p.catch(() => {});
       inFlight.set(key, p);
       const clear = () => {
         if (inFlight.get(key) === p) inFlight.delete(key);
       };
       p.then(clear, clear);
-      return p;
+      return onLookup ? reported(p, started, trace) : p;
     },
   };
 }

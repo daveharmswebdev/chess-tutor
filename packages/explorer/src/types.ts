@@ -23,6 +23,23 @@ export interface ExplorerResult {
   unavailable?: OutOfBookReason;
 }
 
+/**
+ * What one lookup() did, reported through ExplorerClientOptions.onLookup (#104).
+ * Deliberately small: no token, URL, headers or FEN (NFR-12, NFR-17).
+ */
+export interface ExplorerLookupEvent {
+  /** hit: served from the cache; miss: a network request was made; cooldown: skipped the network because of an earlier failure/429 back-off; shared: joined an identical in-flight lookup (no own request). */
+  cache: "hit" | "miss" | "cooldown" | "shared";
+  /** Wall time from lookup() call to the result settling, ms (from the client's now()). */
+  ms: number;
+  /** HTTP status when a response arrived (miss only); absent on timeout/network error or no request. */
+  status?: number;
+  /** Set when the result is unavailable: the OutOfBookReason returned. */
+  unavailable?: OutOfBookReason;
+  /** On a 429 or failure that starts a cooldown: how long the client will now pause, ms. */
+  backoffMs?: number;
+}
+
 export interface LookupOptions {
   ratings: number[];
   speeds: string[];
