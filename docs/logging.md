@@ -17,7 +17,7 @@ If only one or two are set, the server logs one warning that names the missing o
 ## Labels and fields
 
 - **Stream labels:** `app="chess-tutor"`, `env` (from `APP_ENV`), `level` (`debug`, `info`, `warning`, `error`, `critical`) and `hostname` (the Render instance, which changes with each deploy). Start queries from `{app="chess-tutor"}`, and filter levels with the label: `{app="chess-tutor", level=~"warning|error"}`.
-- **Line:** the pino JSON object. Use `| json` to filter on its fields: `gameId`, `uci`, `keyMoment`, `kind`, `questionId`, `reason` and `msg`. The line's own numeric level (30 info, 40 warn, 50 error) becomes `level_extracted` after `| json`, because `level` is already a label.
+- **Line:** the pino JSON object. Use `| json` to filter on its fields: `gameId`, `uci`, `keyMoment`, `kind`, `questionId`, `reason` and `msg`. A `bot move` line also has `source` (`explorer` or `engine`), `ms`, `strength`, and either `games`, `totalGames` and `share` (book moves) or `fallbackReason` (engine moves), plus `lossCp`, `blunder` and `candidates` when the bot weakened its move (below 1320). A `key-moment detection` line also has `by` (`player` or `bot`) and the numbers behind the decision: `cpLoss` or `gainCp` with the `thresholdCp` it crossed, or `line` and `expectedCount` when the opponent left the book. A quiet move has no numbers yet. The line's own numeric level (30 info, 40 warn, 50 error) becomes `level_extracted` after `| json`, because `level` is already a label.
 
 ## Saved queries
 
@@ -27,6 +27,11 @@ If only one or two are set, the server logs one warning that names the missing o
 | Errors and warnings, with the message | `{app="chess-tutor", level=~"warning\|error"} \| json \| line_format "{{.msg}} {{.gameId}}"` |
 | One game, start to finish | `{app="chess-tutor"} \| json \| gameId="<id>"` (the ID is in the address bar: `/games/<id>`) |
 | Key moments found | `{app="chess-tutor"} \| json \| msg="key-moment detection" \| keyMoment != ""` |
+| Blunders, with how much they lost | `{app="chess-tutor"} \| json \| msg="key-moment detection" \| keyMoment="player_blunder"` (shows `cpLoss` and `thresholdCp`) |
+| Every bot move | `{app="chess-tutor"} \| json \| msg="bot move"` |
+| Bot moves over 2 s (NFR-3) | `{app="chess-tutor", level="warning"} \| json \| msg="bot move"` (or `\| ms > 2000`) |
+| Weakened bot blunders | `{app="chess-tutor"} \| json \| msg="bot move" \| blunder="true"` |
+| Takebacks | `{app="chess-tutor"} \| json \| msg="takeback"` |
 | Key-moment detection failures | `{app="chess-tutor"} \|= "key-moment detection failed"` |
 | How often detection failed, per hour | `sum(count_over_time({app="chess-tutor"} \|= "key-moment detection failed" [1h]))` |
 | Tutor failures, by reason | `sum by (reason) (count_over_time({app="chess-tutor"} \| json \| msg="tutor failed" [1d]))` |
