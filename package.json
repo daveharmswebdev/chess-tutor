@@ -15,7 +15,8 @@
     "dev": "pnpm --parallel --filter \"./apps/*\" dev",
     "eval": "pnpm --filter @chess-tutor/evals eval",
     "demo": "pnpm --filter @chess-tutor/web demo",
-    "check:glossary": "node --no-warnings .claude/scripts/check-glossary.ts"
+    "check:glossary": "node --no-warnings .claude/scripts/check-glossary.ts",
+    "bot:latency": "node --env-file-if-exists=.env --experimental-strip-types --no-warnings=ExperimentalWarning scripts/bot-latency.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

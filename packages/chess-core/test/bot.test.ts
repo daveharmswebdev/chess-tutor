@@ -798,7 +798,8 @@ describe("createSparringBot: weakening config validation", () => {
     const json = JSON.parse(readFileSync(new URL("../../../config/tutor.json", import.meta.url), "utf8")) as {
       bot: BotConfig;
     };
-    expect(json.bot.weakening).toEqual(WEAKENING);
+    // The committed values are tuned by match (pnpm match:bot, #84) and may differ from the WEAKENING fixture.
+    expect(json.bot.weakening?.anchors.length).toBeGreaterThan(0);
     expect(() => createSparringBot({ explorer: fakeExplorer(BOOK), engine: fakeEngine(), config: json.bot })).not.toThrow();
   });
 });

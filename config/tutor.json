@@ -4,11 +4,12 @@
   "bot": {
     "explorerRatings": [1200, 1400], "explorerSpeeds": ["blitz", "rapid"], "minGames": 20, "outOfBookElo": 1400,
     "weakening": {
-      "multiPv": 5, "depth": 10, "blunderMinLossCp": 200,
+      "multiPv": 12, "depth": 10, "blunderMinLossCp": 200,
       "anchors": [
-        { "strength": 500, "temperatureCp": 250, "blunderRate": 0.25 },
-        { "strength": 900, "temperatureCp": 150, "blunderRate": 0.10 },
-        { "strength": 1300, "temperatureCp": 60, "blunderRate": 0.02 }
+        { "strength": 500, "temperatureCp": 400, "blunderRate": 0.35 },
+        { "strength": 900, "temperatureCp": 250, "blunderRate": 0.20 },
+        { "strength": 1200, "temperatureCp": 95, "blunderRate": 0.055 },
+        { "strength": 1300, "temperatureCp": 85, "blunderRate": 0.045 }
       ]
     }
   },
