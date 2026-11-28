@@ -17,6 +17,7 @@
     "demo": "pnpm --filter @chess-tutor/web demo",
     "check:glossary": "node --no-warnings .claude/scripts/check-glossary.ts",
     "glossary:stamp": "node --no-warnings .claude/scripts/check-glossary.ts --stamp",
+    "check:implements": "node --no-warnings .claude/scripts/check-implements.ts",
     "bot:latency": "node --env-file-if-exists=.env --experimental-strip-types --no-warnings=ExperimentalWarning scripts/bot-latency.ts"
   },
   "devDependencies": {

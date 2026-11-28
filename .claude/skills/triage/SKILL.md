@@ -35,6 +35,13 @@ up. If not, a sentence in the PR description is enough.
      and a collapsed `<details><summary>Technical notes</summary>` with the evidence
      (command and output, file:line), how it was found (issue, round, agent), and a
      suggested fix if it's obvious.
+   - **`Implements:` line (#112)**, first line of the body: `Implements: FR-3, NFR-3`, the
+     FR/NFR IDs this issue *builds or changes*, or `Implements: none` for tests, tooling,
+     logging, refactors and process work. The client dashboard counts an issue toward a
+     requirement only from this line, so an ID named for context (in a sentence, an
+     example, a list of what a demo shows) stays off it. CI (`pnpm check:implements`)
+     fails while any open issue lacks the line. Splitting or re-scoping an issue means
+     updating its line too.
 4. **Put it on the board:**
    ```bash
    node --no-warnings .claude/scripts/board.ts <n> --kind <Kind> --priority <P> --status Todo
