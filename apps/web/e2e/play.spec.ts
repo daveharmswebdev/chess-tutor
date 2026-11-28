@@ -22,9 +22,10 @@ test("play as White, take back, then start as Black", async ({ page }) => {
   await page.getByTestId("new-game").click();
   await expect(status).toHaveText("Your move.");
   await expect(moves).toHaveCount(0);
-  // No ANTHROPIC_API_KEY in e2e: the tutor panel says why coaching is off and Hint is disabled (NFR-9).
-  await expect(page.getByTestId("tutor-unavailable")).toBeVisible();
-  await expect(page.getByTestId("tutor-hint")).toBeDisabled();
+  // e2e runs the tutor against the fake Messages API (#75): coaching is on and Hint is offered.
+  // Coaching off (NFR-9) is covered by the server's and the panel's unit tests.
+  await expect(page.getByTestId("tutor-unavailable")).toHaveCount(0);
+  await expect(page.getByTestId("tutor-hint")).toBeEnabled();
 
   // 1. d4, wait for the bot's reply.
   await clickMove(page, "d2", "d4");
