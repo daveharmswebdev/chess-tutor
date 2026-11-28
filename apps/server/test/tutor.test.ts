@@ -804,3 +804,211 @@ describe("tutor log lines carry the game's source (FR-28, #64)", () => {
     expect(lines.join("")).not.toContain("tok-123");
   });
 });
+
+describe("a Hint is never replaced by the bot's later key moment (#96: FR-8, FR-6a)", () => {
+  let lines: string[];
+  const leftBook = {
+    continuations: (history: string[]) =>
+      history.join(" ") === "e2e4" ? { line: "Test line", moves: [{ uci: "c7c5", san: "c5" }] } : null,
+  };
+
+  function setupLogged(withRepertoire = true) {
+    lines = [];
+    bot = createFakeBot(["e7e5", "b8c6", "g8f6"]);
+    analyzer = createFakeAnalyzer();
+    tutor = createFakeTutor();
+    store = createSqliteGameStore(":memory:");
+    let n = 0;
+    ({ app, games } = buildServer({
+      bot,
+      store,
+      newId: () => `g${++n}`,
+      logger: { level: "info", stream: { write: (line: string) => void lines.push(line) } },
+      coaching: { analyzer, tutor, ...(withRepertoire ? { repertoire: leftBook } : {}) },
+    }));
+  }
+
+  const skipped = (id: string) =>
+    lines
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .filter((e) => e["gameId"] === id && String(e["msg"]).startsWith("key moment not coached"));
+
+  for (const [name, arrange] of [
+    ["opponent_left_book", () => undefined],
+    ["punish_opponent", () => analyzer.set(fenAfter(["e2e4", "e7e5"]), 300)],
+  ] as const) {
+    it(`hint asked, then the bot move's ${name} is detected: the hint ask stays, no new ask, the skip is logged`, async () => {
+      setupLogged();
+      arrange();
+      const { id, events } = await newGame();
+      analyzer.hold(); // the bot move's detection finishes after the Hint
+      await post(`/api/games/${id}/moves`, { uci: "e2e4" });
+      await events.next("bot_move");
+      expect((await post(`/api/games/${id}/tutor/hint`)).status).toBe(202);
+      const hint = await tutor.ask(0);
+      analyzer.release();
+      await games.idle(id);
+      expect(tutor.asks).toHaveLength(1);
+      expect(hint.request.kind).toBe("hint");
+      expect(hint.signal?.aborted).toBe(false);
+      expect(skipped(id)).toEqual([expect.objectContaining({ keyMoment: name, kept: "hint" })]);
+      hint.resolve(okOutcome({ kind: "hint" }));
+      expect(await events.next("tutor_reply")).toMatchObject({ question: { kind: "hint" } });
+      expect(tutorTypes(events.events).filter((t) => t === "tutor_thinking")).toHaveLength(1);
+    });
+
+    it(`hint reply already open, then the bot move's ${name} is detected: the hint question stays`, async () => {
+      setupLogged();
+      arrange();
+      tutor.auto = () => okOutcome({ kind: "hint" });
+      const { id, events } = await newGame();
+      analyzer.hold();
+      await post(`/api/games/${id}/moves`, { uci: "e2e4" });
+      await events.next("bot_move");
+      expect((await post(`/api/games/${id}/tutor/hint`)).status).toBe(202);
+      const reply = await events.next("tutor_reply");
+      if (reply.type !== "tutor_reply") throw new Error("unreachable");
+      expect(reply.question.kind).toBe("hint");
+      analyzer.release();
+      await games.idle(id);
+      expect(tutor.asks).toHaveLength(1);
+      expect(games.view(id)!.tutor).toMatchObject({ thinking: false, question: reply.question });
+      expect(skipped(id)).toEqual([expect.objectContaining({ keyMoment: name, kept: "hint" })]);
+      expect(events.events.filter((e) => e.type === "tutor_reply")).toHaveLength(1);
+    });
+  }
+
+  it("a bot-move question showing, then Hint: the hint replaces it (unchanged)", async () => {
+    setupLogged(false);
+    analyzer.set(fenAfter(["e2e4", "e7e5"]), 300); // punish_opponent
+    tutor.auto = (req) => okOutcome({ kind: req.kind === "hint" ? "hint" : "punish_opponent" });
+    const { id, events } = await newGame();
+    await play(id, "e2e4");
+    const first = await events.next("tutor_reply");
+    if (first.type !== "tutor_reply") throw new Error("unreachable");
+    expect(first.question.kind).toBe("punish_opponent");
+    expect((await post(`/api/games/${id}/tutor/hint`)).status).toBe(202);
+    const second = await events.next("tutor_reply", 1);
+    if (second.type !== "tutor_reply") throw new Error("unreachable");
+    expect(second.question.kind).toBe("hint");
+    expect(games.view(id)!.tutor.question).toEqual(second.question);
+    expect(tutor.asks.map((a) => a.request.kind)).toEqual(["key_moment", "hint"]);
+  });
+
+  it("hint in flight, then the player's own move is a blunder: the hint is aborted and the player's lesson is asked", async () => {
+    setupLogged(false);
+    const afterE5 = fenAfter(["e2e4", "e7e5"]);
+    analyzer.set(afterE5, 0, "g1f3");
+    analyzer.set(fenAfter(["e2e4", "e7e5", "d1h5"]), -300); // the player's Qh5: player_blunder
+    const { id } = await newGame();
+    await play(id, "e2e4");
+    expect((await post(`/api/games/${id}/tutor/hint`)).status).toBe(202);
+    const hint = await tutor.ask(0);
+    await play(id, "d1h5");
+    const lesson = await tutor.ask(1);
+    expect(hint.signal?.aborted).toBe(true);
+    expect(lesson.request).toMatchObject({ kind: "key_moment", moment: { kind: "player_blunder" }, attemptFen: afterE5 });
+    expect(skipped(id)).toEqual([]);
+  });
+
+  it("hint open, then the player's own move from its position is a blunder: the try is graded, not coached again", async () => {
+    setupLogged(false);
+    const afterE5 = fenAfter(["e2e4", "e7e5"]);
+    analyzer.set(afterE5, 0, "g1f3");
+    analyzer.set(fenAfter(["e2e4", "e7e5", "d1h5"]), -300);
+    tutor.auto = () => okOutcome({ kind: "hint" });
+    const { id, events } = await newGame();
+    await play(id, "e2e4");
+    expect((await post(`/api/games/${id}/tutor/hint`)).status).toBe(202);
+    await events.next("tutor_reply");
+    await play(id, "d1h5");
+    expect(await events.next("tutor_attempt")).toMatchObject({ correct: false });
+    await games.idle(id);
+    expect(tutor.asks.map((a) => a.request.kind)).toEqual(["hint"]);
+    expect(games.view(id)!.tutor.question).toBeNull();
+  });
+
+  // Round 2 (review 120): the player's own lesson whose detection finishes after Hint (R1),
+  // and a hint already shown by "Show me" (R2).
+  it("hint asked, then the player's own player_blunder is detected later: the hint ask stays, the skip is logged", async () => {
+    setupLogged(false);
+    scriptPlayerBlunder();
+    const { id, events } = await newGame();
+    analyzer.hold(); // the player move's detection waits for the bot, then for the analysis
+    await post(`/api/games/${id}/moves`, { uci: "e2e4" });
+    await events.next("bot_move");
+    expect((await post(`/api/games/${id}/tutor/hint`)).status).toBe(202);
+    const hint = await tutor.ask(0);
+    analyzer.release();
+    await games.idle(id);
+    expect(tutor.asks.map((a) => a.request.kind)).toEqual(["hint"]);
+    expect(hint.signal?.aborted).toBe(false);
+    expect(skipped(id)).toEqual([
+      expect.objectContaining({ keyMoment: "player_blunder", kept: "hint", msg: "key moment not coached: the player's hint is kept" }),
+    ]);
+    hint.resolve(okOutcome({ kind: "hint" }));
+    expect(await events.next("tutor_reply")).toMatchObject({ question: { kind: "hint" } });
+  });
+
+  it("hint reply open, then the player's own player_blunder is detected later: the hint question stays", async () => {
+    setupLogged(false);
+    scriptPlayerBlunder();
+    tutor.auto = () => okOutcome({ kind: "hint" });
+    const { id, events } = await newGame();
+    analyzer.hold();
+    await post(`/api/games/${id}/moves`, { uci: "e2e4" });
+    await events.next("bot_move");
+    expect((await post(`/api/games/${id}/tutor/hint`)).status).toBe(202);
+    const reply = await events.next("tutor_reply");
+    if (reply.type !== "tutor_reply") throw new Error("unreachable");
+    analyzer.release();
+    await games.idle(id);
+    expect(tutor.asks.map((a) => a.request.kind)).toEqual(["hint"]);
+    expect(games.view(id)!.tutor).toMatchObject({ thinking: false, question: reply.question });
+    expect(skipped(id)).toEqual([expect.objectContaining({ keyMoment: "player_blunder", kept: "hint" })]);
+    expect(games.view(id)!.notes).toEqual([]);
+  });
+
+  for (const [name, arrange] of [
+    ["punish_opponent", () => analyzer.set(fenAfter(["e2e4", "e7e5"]), 300)],
+    ["player_blunder", () => scriptPlayerBlunder()],
+  ] as const) {
+    it(`hint shown by "Show me", then a ${name} is detected later: the shown hint stays`, async () => {
+      setupLogged(false);
+      arrange();
+      tutor.auto = () => okOutcome({ kind: "hint", reveal: "the idea" });
+      const { id, events } = await newGame();
+      analyzer.hold();
+      await post(`/api/games/${id}/moves`, { uci: "e2e4" });
+      await events.next("bot_move");
+      expect((await post(`/api/games/${id}/tutor/hint`)).status).toBe(202);
+      const reply = await events.next("tutor_reply");
+      if (reply.type !== "tutor_reply") throw new Error("unreachable");
+      expect((await post(`/api/games/${id}/tutor/reveal`)).status).toBe(200);
+      analyzer.release();
+      await games.idle(id);
+      expect(tutor.asks.map((a) => a.request.kind)).toEqual(["hint"]);
+      const view = games.view(id)!;
+      expect(view.tutor).toMatchObject({ thinking: false, question: reply.question, reveal: { text: "the idea" } });
+      expect(view.notes).toEqual([]);
+      expect(skipped(id)).toEqual([expect.objectContaining({ keyMoment: name, kept: "hint" })]);
+    });
+  }
+
+  it("a hint that failed protects nothing: the bot move's later key moment is asked", async () => {
+    setupLogged(false);
+    analyzer.set(fenAfter(["e2e4", "e7e5"]), 300); // punish_opponent
+    const { id, events } = await newGame();
+    analyzer.hold();
+    await post(`/api/games/${id}/moves`, { uci: "e2e4" });
+    await events.next("bot_move");
+    expect((await post(`/api/games/${id}/tutor/hint`)).status).toBe(202);
+    (await tutor.ask(0)).resolve(failOutcome("rate_limited"));
+    await events.next("tutor_failed");
+    analyzer.release();
+    const moment = await tutor.ask(1);
+    await games.idle(id);
+    expect(moment.request).toMatchObject({ kind: "key_moment", moment: { kind: "punish_opponent" } });
+    expect(skipped(id)).toEqual([]);
+  });
+});
