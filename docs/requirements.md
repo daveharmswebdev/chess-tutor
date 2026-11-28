@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted v0.2 (amendments A1 and A2 applied 2026-11-07, A3, A4, A5 and A6 2026-11-15, A7 2026-11-16, A9 and A11 2026-11-17, A10 2026-11-19, A8 2026-11-28) |
+| Status | Accepted v0.2 (amendments A1 and A2 applied 2026-11-07, A3, A4, A5 and A6 2026-11-15, A7 2026-11-16, A9 and A11 2026-11-17, A10 2026-11-19, A8 and A12 2026-11-28) |
 | Date | 2026-11-04 |
 | Owner | Dave Harms |
 
@@ -115,7 +115,7 @@ Since A7 (2026-11-16) the app also supports a separate client-transparency dashb
 | NFR-15 **Operational privacy** | Anything the app exposes for the dashboard (FR-26, FR-29, FR-31) holds versions, counts and events from a fixed list of codes: no log lines, no free text, no PGN or FEN, no chat text, nothing a player typed. *Added by A7, 2026-11-16; amended by A9, 2026-11-17.* | BR-6, BR-5 |
 | NFR-16 **Change and incident visibility** | Every merged PR carries a one-sentence client note in plain language, checked by CI (#61). Every production incident gets an issue with the `incident` label and four plain sections: what happened, who was affected, what was done, what prevents a repeat (#65). *Added by A7, 2026-11-16.* | BR-6 |
 | NFR-17 **Log content** | Logs never contain secrets, chat text or anything a player typed. Game IDs and UCI moves are allowed. NFR-15 still governs what the dashboard gets; the logs (IR-11) are private to the developer. (#81) *Added by A8, 2026-11-28.* | BR-3, BR-5 |
-| NFR-18 **Requirement catalog** | `docs/glossary.json` holds the client wording for every FR, NFR and dashboard event code (`config/ops-events.json`), or a reason it is excluded. It is written by a person, never generated. CI checks it against `docs/requirements.md` and the event-code list, and fails on a missing, stale or duplicate entry (#83). *Added by A10, 2026-11-19.* | BR-6 |
+| NFR-18 **Requirement catalog** | `docs/glossary.json` holds the client wording for every FR, NFR and dashboard event code (`config/ops-events.json`), or a reason it is excluded. It is written by a person, never generated. CI checks it against `docs/requirements.md` and the event-code list, and fails on a missing, stale or duplicate entry (#83). Each requirement's entry records a fingerprint of the requirement text its wording was reviewed against, and CI also fails when that text has changed since, until a person re-reads the wording and re-stamps it (#110). *Added by A10, 2026-11-19; amended by A12, 2026-11-28.* | BR-6 |
 
 ## 5. Infrastructure requirements
 
