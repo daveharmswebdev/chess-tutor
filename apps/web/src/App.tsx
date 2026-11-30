@@ -7,6 +7,8 @@
 // #84 (FR-1, NFR-14): a bot-strength picker for new games, and the saved game's own strength.
 // #117: the modern look's page shell: a top bar and a code-written headline (PageShell.tsx, FR-10).
 // #118: the modern board, light and dark, following the OS theme live (board-theme.ts).
+// #120: the new-game card (NewGameControls.tsx), the Bot row's rating pill; the page itself is
+// AppView, which has no hooks, so tests can check its wiring (the top bar's New game only focuses).
 import { BOT_STRENGTH, type Color } from "@chess-tutor/chess-core";
 import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { Chessboard, type ChessboardOptions } from "react-chessboard";
@@ -15,13 +17,14 @@ import { boardStyleOptions, highlightStyle, useBoardTheme } from "./board-theme.
 import { createApiClient } from "./api.ts";
 import { isOwnPiece, legalTargets, moveToUci } from "./chess-rules.ts";
 import { ConnectionNotice } from "./ConnectionNotice.tsx";
-import { createGameController } from "./controller.ts";
+import { createGameController, type GameController } from "./controller.ts";
 import { GameActions } from "./GameActions.tsx";
 import { MoveList } from "./MoveList.tsx";
-import { focusNewGameControls, Headline, NEW_GAME_CONTROLS_ID, TopBar } from "./PageShell.tsx";
-import { boardFen, gameReducer, initialGameState, isPlayersTurn, statusText } from "./game-state.ts";
+import { NewGameControls } from "./NewGameControls.tsx";
+import { focusNewGameControls, Headline, TopBar, type FocusDocument } from "./PageShell.tsx";
+import { boardFen, gameReducer, initialGameState, isPlayersTurn, statusText, type GameState } from "./game-state.ts";
 import { createStore } from "./store.ts";
-import { GameStrength, StrengthPicker } from "./Strength.tsx";
+import { GameStrength, gameStrength } from "./Strength.tsx";
 import { TryToast } from "./TryToast.tsx";
 import { chessboardArrows, TutorPanel } from "./TutorPanel.tsx";
 
@@ -98,58 +101,68 @@ export function App() {
     },
   };
 
+  return (
+    <AppView
+      state={state}
+      controller={controller}
+      color={color}
+      strength={strength}
+      onColor={setColor}
+      onStrength={setStrength}
+      boardOptions={options}
+      doc={document}
+    />
+  );
+}
+
+export interface AppViewProps {
+  state: GameState;
+  controller: GameController;
+  /** The new-game card's choices (not the game's: those come from GameView). */
+  color: Color;
+  strength: number;
+  onColor: (color: Color) => void;
+  onStrength: (strength: number) => void;
+  boardOptions: ChessboardOptions;
+  /** Where the top bar's New game moves focus: the page's document. */
+  doc: FocusDocument;
+}
+
+/**
+ * The page for a given state: no hooks, so tests can walk its tree and call its handlers (#120).
+ * The top bar's New game only moves focus to the new-game card; the card's Start game starts one.
+ */
+export function AppView({ state, controller, color, strength, onColor, onStrength, boardOptions, doc }: AppViewProps) {
+  const game = state.game;
+  const fen = boardFen(state);
+  const myTurn = isPlayersTurn(state);
+  const playerColor = game?.playerColor ?? color;
+  const botStrength = game ? gameStrength(game) : null;
   const error = state.error;
 
   return (
     <div className="app">
-      <TopBar game={game} onNewGame={() => focusNewGameControls(document)} />
+      <TopBar game={game} onNewGame={() => focusNewGameControls(doc)} />
       <main className="page">
         <Headline state={state} />
         <div className="columns">
           <div className="board-column">
             <TryToast result={state.tryResult} />
-            <BoardSide fen={fen} playerColor={playerColor} side="top" />
+            <BoardSide fen={fen} playerColor={playerColor} side="top" strength={botStrength} />
             <section className="board" data-testid="board" data-locked={myTurn ? "false" : "true"} data-fen={fen}>
-              <Chessboard options={options} />
+              <Chessboard options={boardOptions} />
             </section>
             <BoardSide fen={fen} playerColor={playerColor} side="bottom" />
           </div>
           <aside className="side">
-            <div className="panel controls" id={NEW_GAME_CONTROLS_ID} tabIndex={-1}>
-              <fieldset disabled={state.busy}>
-                <legend>Play as</legend>
-                <label>
-                  <input
-                    type="radio"
-                    name="color"
-                    data-testid="color-white"
-                    checked={color === "w"}
-                    onChange={() => setColor("w")}
-                  />
-                  White
-                </label>
-                <label>
-                  <input
-                    type="radio"
-                    name="color"
-                    data-testid="color-black"
-                    checked={color === "b"}
-                    onChange={() => setColor("b")}
-                  />
-                  Black
-                </label>
-              </fieldset>
-              <StrengthPicker value={strength} disabled={state.busy} onChange={setStrength} />
-              <button
-                type="button"
-                className="primary"
-                data-testid="new-game"
-                disabled={state.busy}
-                onClick={() => void controller.newGame(color, strength)}
-              >
-                New game
-              </button>
-            </div>
+            <NewGameControls
+              color={color}
+              strength={strength}
+              busy={state.busy}
+              onColor={onColor}
+              onStrength={onStrength}
+              onStart={() => void controller.newGame(color, strength)}
+            />
 
             <div className="panel status" role="status" aria-live="polite">
               <p data-testid="status">{statusText(state)}</p>

@@ -6,6 +6,7 @@
 // move-notes.ts, which uses only the note's own fields (FR-10).
 // "▸ more" is offered when the note says more than its message, or when the browser finds the
 // one-line message cut off (measured after each render and on resize; review 095).
+// #120 (modern look): the latest move's cell carries the class "current" (highlighted in styles.css).
 import type { MoveView, TutorNote } from "@chess-tutor/chess-core";
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { moveRows, noteHasMore, noteLabel, noteParts, toggleKey, type MoveRow } from "./move-notes.ts";
@@ -39,9 +40,10 @@ export interface MoveListViewProps {
   onToggleRow: (key: string) => void;
 }
 
-function cell(m: MoveView | undefined, ply: number): ReactNode {
+/** A move cell; the latest move (current) is highlighted (#120). */
+function cell(m: MoveView | undefined, ply: number, current: boolean): ReactNode {
   return m ? (
-    <span className={`ply ${m.by}`} data-testid="move-item" data-ply={ply} data-by={m.by} title={m.by === "bot" ? "Bot" : "You"}>
+    <span className={current ? `ply ${m.by} current` : `ply ${m.by}`} data-testid="move-item" data-ply={ply} data-by={m.by} title={m.by === "bot" ? "Bot" : "You"}>
       {m.san}
     </span>
   ) : (
@@ -94,8 +96,8 @@ function rowView(row: MoveRow, p: MoveListViewProps): ReactNode {
   return (
     <li key={row.n} className={className}>
       <span className="move-no">{row.n}.</span>
-      {cell(row.white, row.ply)}
-      {cell(row.black, row.ply + 1)}
+      {cell(row.white, row.ply, row.ply === p.moves.length - 1)}
+      {cell(row.black, row.ply + 1, row.ply + 1 === p.moves.length - 1)}
       {hasNote && (
         <button
           type="button"

@@ -58,6 +58,18 @@ describe("headlineLabel", () => {
     expect(headlineLabel({ ...initialGameState, loading: true })).toBe("Loading");
     expect(headlineLabel({ ...initialGameState, notFound: true })).toBe("Game not found");
   });
+
+  it("says Loading while reconnecting with no game yet (#120, review 133)", () => {
+    expect(headlineLabel({ ...initialGameState, reconnecting: true })).toBe("Loading");
+  });
+
+  it("falls back to move 1 when the FEN's move number is missing or not a positive whole number", () => {
+    const base = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0";
+    expect(headlineLabel(started({ fen: base }))).toBe("Move 1 · White to play");
+    expect(headlineLabel(started({ fen: `${base} 0` }))).toBe("Move 1 · White to play");
+    expect(headlineLabel(started({ fen: `${base} x` }))).toBe("Move 1 · White to play");
+    expect(headlineLabel(started({ fen: `${base} 2.5` }))).toBe("Move 1 · White to play");
+  });
 });
 
 describe("headlineText", () => {
@@ -116,6 +128,32 @@ describe("headlineText", () => {
   it("while reconnecting says so", () => {
     expect(headlineText({ ...started(), reconnecting: true })).toBe("Reconnecting to the server…");
   });
+
+  it("while reconnecting with no game yet says it is loading (#120, review 133)", () => {
+    expect(headlineText({ ...initialGameState, reconnecting: true })).toBe("Loading the game…");
+  });
+
+  it("a finished game's result wins over reconnecting", () => {
+    expect(headlineText({ ...started({ status: "finished", result: "1-0", endReason: "checkmate" }), reconnecting: true })).toBe(
+      "Checkmate. You won.",
+    );
+  });
+
+  it("while the bot thinks after a bot move (no player move last), just says it is thinking", () => {
+    expect(headlineText(started({ fen: AFTER_D4_D5_FEN, moves: [D4, D5], botThinking: true }))).toBe("The bot is thinking.");
+  });
+
+  it("on the player's turn with the player's move last (no bot move to name), just says it is the player's move", () => {
+    expect(headlineText(started({ fen: AFTER_D4_D5_FEN, moves: [D4, { ...D5, by: "player" }] }))).toBe("Your move.");
+  });
+
+  it("while a request is in flight says it is waiting for the server, not that the bot failed", () => {
+    const yourTurn = gameReducer(started({ fen: AFTER_D4_D5_FEN, moves: [D4, D5] }), { type: "request_started" });
+    expect(yourTurn.busy).toBe(true);
+    expect(headlineText(yourTurn)).toBe("Waiting for the server.");
+    const botsTurn = gameReducer(started({ fen: AFTER_D4_FEN, moves: [D4] }), { type: "request_started" });
+    expect(headlineText(botsTurn)).toBe("Waiting for the server.");
+  });
 });
 
 describe("headlineDeck", () => {
@@ -132,6 +170,7 @@ describe("headlineDeck", () => {
     expect(headlineDeck(initialGameState)).toBe("Choose your color and the bot's strength, then start a new game.");
     expect(headlineDeck({ ...initialGameState, loading: true })).toBe("");
     expect(headlineDeck({ ...initialGameState, notFound: true })).toBe("");
+    expect(headlineDeck({ ...initialGameState, reconnecting: true })).toBe("");
   });
 });
 
