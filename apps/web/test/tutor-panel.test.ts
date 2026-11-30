@@ -169,6 +169,18 @@ describe("board arrows", () => {
     expect(chessboardArrows(r)[0]?.color).not.toBe(chessboardArrows(s)[0]?.color);
   });
 
+  it("colours the arrows in the theme's red, question and reveal different (#118)", () => {
+    const s = at(afterD5(), ev({ type: "tutor_reply", question: question() }));
+    const r = gameReducer(s, { type: "tutor_reveal_received", reveal: reveal() });
+    expect(chessboardArrows(r, "light")[0]?.color).toBe("#A3261E");
+    expect(chessboardArrows(r, "dark")[0]?.color).toBe("#B8382B");
+    expect(chessboardArrows(s, "light")[0]?.color).toMatch(/^rgba\(163,38,30,/);
+    expect(chessboardArrows(s, "dark")[0]?.color).toMatch(/^rgba\(184,56,43,/);
+    for (const theme of ["light", "dark"] as const) {
+      expect(chessboardArrows(s, theme)[0]?.color).not.toBe(chessboardArrows(r, theme)[0]?.color);
+    }
+  });
+
   it("passes none without an open question", () => {
     expect(chessboardArrows(initialGameState)).toEqual([]);
     expect(chessboardArrows(at(afterD5()))).toEqual([]);

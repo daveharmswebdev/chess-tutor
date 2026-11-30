@@ -6,10 +6,12 @@
 // #54 (FR-25): the move list shows the tutor's notes (MoveList.tsx).
 // #84 (FR-1, NFR-14): a bot-strength picker for new games, and the saved game's own strength.
 // #117: the modern look's page shell: a top bar and a code-written headline (PageShell.tsx, FR-10).
+// #118: the modern board, light and dark, following the OS theme live (board-theme.ts).
 import { BOT_STRENGTH, type Color } from "@chess-tutor/chess-core";
 import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { Chessboard, type ChessboardOptions } from "react-chessboard";
 import { BoardSide } from "./BoardSide.tsx";
+import { boardStyleOptions, highlightStyle, useBoardTheme } from "./board-theme.ts";
 import { createApiClient } from "./api.ts";
 import { isOwnPiece, legalTargets, moveToUci } from "./chess-rules.ts";
 import { ConnectionNotice } from "./ConnectionNotice.tsx";
@@ -22,15 +24,6 @@ import { createStore } from "./store.ts";
 import { GameStrength, StrengthPicker } from "./Strength.tsx";
 import { TryToast } from "./TryToast.tsx";
 import { chessboardArrows, TutorPanel } from "./TutorPanel.tsx";
-
-const SELECTED: CSSProperties = { background: "rgba(255, 213, 79, 0.55)" };
-const LAST_MOVE: CSSProperties = { background: "rgba(155, 199, 0, 0.35)" };
-const TARGET: CSSProperties = {
-  background: "radial-gradient(circle, rgba(0, 0, 0, 0.25) 22%, transparent 24%)",
-};
-const CAPTURE_TARGET: CSSProperties = {
-  background: "radial-gradient(circle, transparent 58%, rgba(0, 0, 0, 0.25) 60%)",
-};
 
 export function App() {
   const store = useMemo(() => createStore(gameReducer, initialGameState), []);
@@ -63,28 +56,30 @@ export function App() {
   const fen = boardFen(state);
   const myTurn = isPlayersTurn(state);
   const playerColor = game?.playerColor ?? color;
+  const theme = useBoardTheme();
 
   const squareStyles = useMemo(() => {
     const styles: Record<string, CSSProperties> = {};
     const last = game?.moves.at(-1);
     if (last && state.pendingFen === null) {
-      styles[last.uci.slice(0, 2)] = LAST_MOVE;
-      styles[last.uci.slice(2, 4)] = LAST_MOVE;
+      styles[last.uci.slice(0, 2)] = highlightStyle("lastMove", theme);
+      styles[last.uci.slice(2, 4)] = highlightStyle("lastMove", theme);
     }
     if (state.selected && myTurn) {
-      styles[state.selected] = SELECTED;
+      styles[state.selected] = highlightStyle("selected", theme);
       const opponent: Color = playerColor === "w" ? "b" : "w";
       for (const t of legalTargets(fen, state.selected)) {
-        styles[t] = isOwnPiece(fen, t, opponent) ? CAPTURE_TARGET : TARGET;
+        styles[t] = highlightStyle(isOwnPiece(fen, t, opponent) ? "capture" : "target", theme);
       }
     }
     return styles;
-  }, [game, state.pendingFen, state.selected, myTurn, fen, playerColor]);
+  }, [game, state.pendingFen, state.selected, myTurn, fen, playerColor, theme]);
 
   // Tutor arrows (FR-8, FR-11): the open question's, or its reveal's; at most 3.
-  const arrows = useMemo(() => chessboardArrows(state), [state.tutor]);
+  const arrows = useMemo(() => chessboardArrows(state, theme), [state.tutor, theme]);
 
   const options: ChessboardOptions = {
+    ...boardStyleOptions(theme),
     id: "board",
     position: fen,
     boardOrientation: playerColor === "b" ? "black" : "white",

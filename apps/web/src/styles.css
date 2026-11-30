@@ -1,6 +1,7 @@
 /* The modern edition's look (#117, epic #116). Every colour is a token here, light first and the dark
    set under prefers-color-scheme (no in-app switch). Text pairs are at least 4.5:1 on their
-   background in both themes. The board's squares, highlights and arrows keep their own colours (#118). */
+   background in both themes. The board's squares, highlights, edge and arrows are themed in code
+   (src/board-theme.ts, #118): its arrows are SVG attributes, where var(--token) does not resolve. */
 :root {
   color-scheme: light dark;
   --bg: #f7f4ec;
