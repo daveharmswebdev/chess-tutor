@@ -55,13 +55,20 @@ describe("game actions", () => {
     expect(html(initialGameState)).not.toContain("retry-bot");
   });
 
-  it("keeps Takeback and Resign as before", () => {
+  it("keeps Take back and Resign (the label reads 'Take back' since #120)", () => {
     const out = html(started({ fen: AFTER_D4_D5_FEN, moves: [D4, D5] }));
-    expect(out).toContain(">Takeback</button>");
+    expect(out).toContain(">Take back</button>");
     expect(out).toContain(">Resign</button>");
     expect(button(out, "takeback")).not.toContain("disabled");
     expect(button(out, "resign")).not.toContain("disabled");
     expect(button(html(started()), "takeback")).toContain("disabled");
+  });
+
+  it("styles Take back and Resign quiet and Retry bot move primary (#120)", () => {
+    const tree = GameActions({ state: started({ fen: AFTER_D4_FEN, moves: [D4] }), controller: handlers([]) });
+    expect(byTestId(tree, "retry-bot")!.props["className"]).toBe("primary");
+    expect(byTestId(tree, "takeback")!.props["className"]).toBe("quiet");
+    expect(byTestId(tree, "resign")!.props["className"]).toBe("quiet");
   });
 
   it("wires each button to its controller action", () => {

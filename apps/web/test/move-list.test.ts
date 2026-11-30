@@ -181,6 +181,25 @@ describe("move list: ▸ more for a cut-off line (review 095)", () => {
   });
 });
 
+describe("move list: the latest move is highlighted (#120)", () => {
+  const current = (out: string) => out.match(/<span class="ply [a-z]+ current"[^>]*>[^<]*<\/span>/g) ?? [];
+
+  it("marks only the last move, by ply, with the current class", () => {
+    const out = html(props({ notes: [] }));
+    expect(current(out)).toHaveLength(1);
+    expect(current(out)[0]).toContain('data-ply="4"');
+    expect(current(out)[0]).toContain(">e3<");
+    expect(out.match(/current/g)).toHaveLength(1);
+  });
+
+  it("moves to Black's cell when Black moved last, and is absent with no moves", () => {
+    const out = html(props({ moves: [D4, D5], notes: [] }));
+    expect(current(out)).toHaveLength(1);
+    expect(current(out)[0]).toContain('data-ply="1"');
+    expect(html(props({ moves: [], notes: [] }))).not.toContain("current");
+  });
+});
+
 describe("move list: no stale open state after a takeback (review 095)", () => {
   it("a new note on a row whose old note was taken back renders closed in both layouts", () => {
     // Before: SHORT on row 2 (ply 3), opened with ❝ and expanded with ▸ more.

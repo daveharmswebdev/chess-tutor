@@ -13,13 +13,15 @@ export type FocusDocument = Pick<Document, "getElementById">;
 
 /**
  * The top bar's New game: scroll to the new-game controls and focus the chosen color. It never
- * starts a game; the player picks a color and strength and presses the panel's own New game.
+ * starts a game; the player picks a color and strength and presses the panel's own Start game.
+ * While a request is in flight the fieldset is disabled and a disabled radio can't take focus, so
+ * the panel itself (tabIndex -1) takes it then (#120).
  */
 export function focusNewGameControls(doc: FocusDocument): void {
   const panel = doc.getElementById(NEW_GAME_CONTROLS_ID);
   if (!panel) return;
   panel.scrollIntoView({ block: "start" });
-  const target = panel.querySelector<HTMLElement>('input[name="color"]:checked') ?? panel;
+  const target = panel.querySelector<HTMLElement>('input[name="color"]:checked:not(:disabled)') ?? panel;
   target.focus({ preventScroll: true });
 }
 

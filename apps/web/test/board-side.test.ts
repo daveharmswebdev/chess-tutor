@@ -18,6 +18,34 @@ function advantage(out: string): string | null {
   return out.match(/data-testid="material-(?:you|bot)"[^>]*>([^<]*)</)?.[1] ?? null;
 }
 
+describe("BoardSide: the modern rows (#120)", () => {
+  const row = (side: "top" | "bottom", strength: number | null, playerColor: "w" | "b" = "w") =>
+    renderToStaticMarkup(createElement(BoardSide, { fen: START_FEN, playerColor, side, strength }));
+  const pill = (out: string) => out.match(/<span class="rating-pill"[^>]*>([^<]*)<\/span>/)?.[1] ?? null;
+
+  it("the bot's row carries the game's own strength in a pill", () => {
+    expect(pill(row("top", 1700))).toBe("1700");
+    expect(row("top", 1700)).toContain('title="Bot strength 1700"');
+  });
+
+  it("no pill without a game, and never on the player's row", () => {
+    expect(pill(row("top", null))).toBeNull();
+    expect(pill(html(START_FEN, "w", "top"))).toBeNull();
+    expect(pill(row("bottom", 1700))).toBeNull();
+  });
+
+  it("a colour dot shows each side's pieces", () => {
+    expect(row("top", null, "w")).toContain('<span class="side-dot" data-piece-color="b" role="img" aria-label="Black pieces"></span>');
+    expect(row("bottom", null, "w")).toContain('<span class="side-dot" data-piece-color="w" role="img" aria-label="White pieces"></span>');
+    expect(row("bottom", null, "b")).toContain('data-piece-color="b"');
+  });
+
+  it("keeps the names Bot and You", () => {
+    expect(row("top", 1400)).toContain('<span class="side-name">Bot</span>');
+    expect(row("bottom", 1400)).toContain('<span class="side-name">You</span>');
+  });
+});
+
 describe("BoardSide", () => {
   it("labels the top row Bot and the bottom row You", () => {
     expect(html(START_FEN, "w", "top")).toContain('data-testid="side-bot"');

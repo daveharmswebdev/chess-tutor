@@ -19,12 +19,17 @@ function byTestId(node: ReactNode, id: string): ReactElement<Record<string, unkn
   return byTestId(node.props["children"] as ReactNode, id);
 }
 
-function fakeDocument(log: string[], present = true): FocusDocument {
+function fakeDocument(log: string[], present = true, radioDisabled = false): FocusDocument {
   const radio = { focus: (o?: FocusOptions) => void log.push(`focus radio ${JSON.stringify(o ?? {})}`) };
   const panel = {
     scrollIntoView: (o?: ScrollIntoViewOptions) => void log.push(`scroll ${JSON.stringify(o ?? {})}`),
-    focus: () => void log.push("focus panel"),
-    querySelector: (sel: string) => (sel.includes(":checked") ? radio : null),
+    focus: (o?: FocusOptions) => void log.push(`focus panel ${JSON.stringify(o ?? {})}`),
+    // Like the browser: ':not(:disabled)' matches no radio while the fieldset is disabled.
+    querySelector: (sel: string) => {
+      if (!sel.includes(":checked")) return null;
+      if (radioDisabled && sel.includes(":not(:disabled)")) return null;
+      return radio;
+    },
   };
   return {
     getElementById: (id: string) => {
@@ -65,6 +70,12 @@ describe("TopBar", () => {
     (button!.props["onClick"] as () => void)();
     // Scrolls to the controls and focuses the chosen color: no request, no new game.
     expect(log).toEqual([`get ${NEW_GAME_CONTROLS_ID}`, 'scroll {"block":"start"}', 'focus radio {"preventScroll":true}']);
+  });
+
+  it("focuses the panel when the checked radio is disabled (a request is in flight, #120)", () => {
+    const log: string[] = [];
+    focusNewGameControls(fakeDocument(log, true, true));
+    expect(log).toEqual([`get ${NEW_GAME_CONTROLS_ID}`, 'scroll {"block":"start"}', 'focus panel {"preventScroll":true}']);
   });
 
   it("does nothing when the controls are missing", () => {
