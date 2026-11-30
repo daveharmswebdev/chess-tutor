@@ -1,29 +1,49 @@
+/* The modern edition's look (#117, epic #116). Every colour is a token here, light first and the dark
+   set under prefers-color-scheme (no in-app switch). Text pairs are at least 4.5:1 on their
+   background in both themes. The board's squares, highlights and arrows keep their own colours (#118). */
 :root {
   color-scheme: light dark;
-  --bg: #f5f5f2;
-  --panel: #ffffff;
-  --text: #1d1d1f;
-  --muted: #6b6b70;
-  --border: #dcdcd6;
-  --accent: #3b6e3b;
-  --accent-text: #ffffff;
+  --bg: #f7f4ec;
+  --surface: #fffdf8;
+  --surface-2: #f3eee3;
+  --border: #e2daca;
+  --border-strong: #cfc6b4;
+  --text: #1f1d1a;
+  --muted: #5f5a50;
+  --accent: #a3261e;
+  --accent-soft-bg: #f1e3df;
+  --accent-soft-text: #7e1d17;
+  --primary-bg: #1f1d1a;
+  --primary-text: #fffdf8;
   --error: #b3261e;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  line-height: 1.45;
+  --shadow: rgba(31, 29, 26, 0.18);
+
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
   background: var(--bg);
   color: var(--text);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1b1c1e;
-    --panel: #26282b;
-    --text: #e8e8e6;
-    --muted: #a0a0a6;
-    --border: #3a3d41;
-    --accent: #6aa86a;
-    --accent-text: #0f1a0f;
+    --bg: #1a1916;
+    --surface: #23211d;
+    --surface-2: #2d2a25;
+    --border: #36322c;
+    --border-strong: #4a453c;
+    --text: #ece6da;
+    --muted: #a9a295;
+    --accent: #e58a7f;
+    --accent-soft-bg: #4a2723;
+    --accent-soft-text: #f2b3ab;
+    --primary-bg: #ece6da;
+    --primary-text: #1a1916;
     --error: #ff8a80;
+    --shadow: rgba(0, 0, 0, 0.45);
   }
 }
 
@@ -33,37 +53,104 @@
 
 body {
   margin: 0;
+  background: var(--bg);
 }
 
-.app {
-  max-width: 1080px;
+/* Page shell (#117): a slim top bar, then the headline and the two columns, 1200 px at most. */
+.top-bar {
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.top-bar-inner,
+.page {
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 16px;
+  padding: 0 16px;
 }
 
-header h1 {
-  margin: 0 0 12px;
-  font-size: 1.4rem;
+.top-bar-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 64px;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 
-main {
-  display: grid;
-  grid-template-columns: minmax(280px, 600px) minmax(260px, 1fr);
-  gap: 20px;
-  align-items: start;
+.app-name {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 26px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 
-@media (max-width: 760px) {
-  /* minmax(0, 1fr): the side panels' min-content (the controls row) must not widen the one column
-     past a 320 px screen and make the page scroll sideways (#54). */
-  main {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.top-bar-summary {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.board {
-  width: 100%;
-  aspect-ratio: 1 / 1;
+.top-bar-inner > button {
+  margin-left: auto;
+}
+
+/* The headline (#117): label, headline and deck, all written by code from the game (FR-10). */
+.headline {
+  margin: 28px 0 24px;
+}
+
+.headline-label {
+  margin: 0 0 8px;
+  color: var(--accent);
+}
+
+.headline-label,
+.panel h2 {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.4;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.headline-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: clamp(28px, 3.4vw, 40px);
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.headline-deck {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.page {
+  padding-bottom: 32px;
+}
+
+/* Board column and side column: side by side when both fit, else one column. min-width 0 so the
+   side panels' min-content never widens the page past a 320 px screen (#54). */
+.columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px;
+  align-items: flex-start;
 }
 
 .board-column {
@@ -71,6 +158,46 @@ main {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  flex: 999 1 520px;
+  max-width: 680px;
+  min-width: 0;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1 1 340px;
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .top-bar-inner {
+    min-height: 56px;
+  }
+
+  .app-name {
+    font-size: 22px;
+  }
+
+  /* The summary gets its own line under the name and the button. */
+  .top-bar-summary {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .headline {
+    margin: 20px 0 16px;
+  }
+
+  .columns {
+    gap: 24px;
+  }
+}
+
+.board {
+  width: 100%;
+  aspect-ratio: 1 / 1;
 }
 
 /* The graded try (#52, FR-24): a short pop-up over the 'Bot' row above the board, so it never
@@ -95,9 +222,9 @@ main {
   box-sizing: border-box;
   padding: 0 10px;
   border-radius: 6px;
-  background: var(--panel);
+  background: var(--surface);
   border: 1px solid currentColor;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 2px 6px var(--shadow);
   font-weight: 600;
   line-height: calc(1.6rem - 2px);
   white-space: nowrap;
@@ -113,8 +240,9 @@ main {
   }
 }
 
+/* The palette has no green: a right try is in the text colour (with its check mark), a wrong one red. */
 .try-toast.good {
-  color: var(--accent);
+  color: var(--text);
 }
 
 .try-toast.bad {
@@ -147,26 +275,27 @@ main {
   color: var(--muted);
 }
 
-.side {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
+/* Cards (#117). */
 .panel {
-  background: var(--panel);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 12px 14px;
+  padding: 20px;
 }
 
 .panel h2 {
-  margin: 0 0 8px;
-  font-size: 1rem;
+  margin: 0 0 12px;
+  color: var(--muted);
 }
 
-/* Wraps at every width: at 761-820 px the side column is only 260 px wide and 'New game' would
-   push the page sideways (review 095). */
+@media (max-width: 760px) {
+  .panel {
+    padding: 16px;
+  }
+}
+
+/* Wraps at every width: in a narrow side column 'New game' would otherwise push the page
+   sideways (review 095). */
 .controls {
   display: flex;
   flex-wrap: wrap;
@@ -208,30 +337,95 @@ legend {
 
 label {
   display: inline-flex;
-  gap: 4px;
+  gap: 6px;
   align-items: center;
+  min-height: 44px;
   cursor: pointer;
 }
 
-button {
+input[type="radio"],
+input[type="checkbox"] {
+  accent-color: var(--text);
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+select {
   font: inherit;
-  padding: 6px 14px;
+  font-size: 15px;
+  min-height: 44px;
+  padding: 0 10px;
   border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
   color: var(--text);
   cursor: pointer;
 }
 
-button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+/* Buttons (#117): secondary (outline) by default, .primary filled, .quiet transparent. */
+button {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.2;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
 }
 
-button:disabled {
-  opacity: 0.45;
-  cursor: default;
+button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+button.primary {
+  background: var(--primary-bg);
+  border-color: var(--primary-bg);
+  color: var(--primary-text);
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--primary-bg);
+  filter: brightness(1.15);
+}
+
+button.quiet,
+.note-more,
+.note-toggle {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+button.quiet:hover:not(:disabled),
+.note-more:hover,
+.note-toggle:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* Disabled: the muted label on surface-2, still at least 4.5:1, for every button style. */
+button:disabled,
+button.primary:disabled,
+select:disabled {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+fieldset:disabled label {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .status p {
@@ -346,9 +540,11 @@ button:disabled {
   display: block;
 }
 
+/* Quiet, compact buttons inside a move row: the 44 px minimum would stretch every row (#120 restyles). */
 .note-more,
 .note-toggle {
   flex: none;
+  min-height: 0;
   padding: 0 6px;
   border-radius: 4px;
   font-size: 0.85rem;
@@ -384,7 +580,7 @@ button:disabled {
     margin: 4px 0 2px;
     padding: 6px 8px;
     border-left: 3px solid var(--accent);
-    background: var(--bg);
+    background: var(--surface-2);
     border-radius: 4px;
   }
 
@@ -430,8 +626,14 @@ button:disabled {
   font-weight: 600;
 }
 
+/* The tutor's question in the serif italic (#117); the panel itself is rebuilt in #119. */
 .tutor-question {
   white-space: pre-line;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.15rem;
+  line-height: 1.4;
 }
 
 .tutor p.error {
