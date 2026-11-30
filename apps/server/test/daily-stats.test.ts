@@ -195,7 +195,7 @@ describe("GET /ops/daily-stats auth (IR-10)", () => {
       tutorReplies: 0,
       tutorLatencyMs: { p50: null, p95: null },
       errors: {},
-      claude: { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, spendUsd: 0 },
+      claude: { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, spendUsd: 0, unpricedRequests: 0 },
     };
     expect(res.body).toEqual({ version: 1, date: "2026-11-15", generatedAt: clock.toISOString(), player: empty, demo: empty });
     expect(logLines.join("\n")).not.toContain(TOKEN);
@@ -556,6 +556,7 @@ describe("computeDailyStats (pure)", () => {
       cacheReadInputTokens: 6000,
       cacheCreationInputTokens: 8000,
       spendUsd: 0.0969,
+      unpricedRequests: 0,
     });
   });
 
@@ -563,7 +564,7 @@ describe("computeDailyStats (pure)", () => {
     const warned: (string | null)[] = [];
     const events = [row({ model: "claude-mystery-1", inputTokens: 1_000_000 }), row({ model: "claude-mystery-1", inputTokens: 5 }), row({ model: null, inputTokens: 1 })];
     const s = computeDailyStats({ ...base, events, pricing: PRICING, warnUnknownModel: (m) => warned.push(m) });
-    expect(s.player.claude).toMatchObject({ requests: 3, inputTokens: 1_000_006, spendUsd: 0 });
+    expect(s.player.claude).toMatchObject({ requests: 3, inputTokens: 1_000_006, spendUsd: 0, unpricedRequests: 3 });
     // A row with no model is reported as such (null), not as a model named "null" (review 088).
     expect(warned).toEqual(["claude-mystery-1", null]);
   });
@@ -571,7 +572,7 @@ describe("computeDailyStats (pure)", () => {
   it("the route words a row with no model as an unknown model, once", async () => {
     setup();
     store.recordUsage(row({ model: null, inputTokens: 10 }));
-    expect((await stats("?date=2026-11-15")).body.player.claude).toMatchObject({ inputTokens: 10, spendUsd: 0 });
+    expect((await stats("?date=2026-11-15")).body.player.claude).toMatchObject({ inputTokens: 10, spendUsd: 0, unpricedRequests: 1 });
     await stats("?date=2026-11-15");
     const lines = logLines.filter((l) => l.includes("usage stats"));
     expect(lines).toHaveLength(1);
@@ -583,7 +584,7 @@ describe("computeDailyStats (pure)", () => {
     setup({ model: "claude-mystery-1" });
     const g = await newGame();
     await hintWith(g.id, { ...okOutcome({ kind: "hint" }), usage: usage({ inputTokens: 10 }) });
-    expect((await stats("?date=2026-11-15")).body.player.claude).toMatchObject({ inputTokens: 10, spendUsd: 0 });
+    expect((await stats("?date=2026-11-15")).body.player.claude).toMatchObject({ inputTokens: 10, spendUsd: 0, unpricedRequests: 1 });
     await stats("?date=2026-11-15");
     expect(logLines.filter((l) => l.includes("no price") && l.includes("claude-mystery-1"))).toHaveLength(1);
   });
@@ -593,7 +594,65 @@ describe("computeDailyStats (pure)", () => {
     const s = computeDailyStats({ ...base, events, pricing: PRICING });
     expect(s.player.errors).toEqual({ bot_failed: 1 });
     expect(s.player.claude.requests).toBe(0);
+    expect(s.player.claude.unpricedRequests).toBe(0);
     expect(s.demo.errors).toEqual({ auth: 1 });
+  });
+
+  describe("unpricedRequests (#115, FR-29): 'cost nothing' told apart from 'cost unknown'", () => {
+    it("an unknown model counts its rows' requests (not rows) as unpriced", () => {
+      const events = [row({ model: "claude-mystery-1", requests: 2 }), row({ model: "claude-mystery-1", requests: 3, ok: false, reason: "max_tokens" })];
+      const s = computeDailyStats({ ...base, events, pricing: PRICING });
+      expect(s.player.claude).toMatchObject({ requests: 5, unpricedRequests: 5, spendUsd: 0 });
+    });
+
+    it("a row with no model recorded (null) counts as unpriced", () => {
+      const s = computeDailyStats({ ...base, events: [row({ model: null, requests: 2, inputTokens: 100 })], pricing: PRICING });
+      expect(s.player.claude).toMatchObject({ requests: 2, unpricedRequests: 2, spendUsd: 0 });
+    });
+
+    it("a fully priced day reports 0, even when the spend rounds to 0", () => {
+      const events = [row({ model: SONNET, requests: 2, inputTokens: 1 }), row({ model: "claude-opus-5-5", requests: 1 })];
+      const s = computeDailyStats({ ...base, events, pricing: PRICING });
+      expect(s.player.claude).toMatchObject({ requests: 3, unpricedRequests: 0, spendUsd: 0 });
+    });
+
+    it("a mixed day reports only the unpriced requests, and the priced spend", () => {
+      const events = [
+        row({ model: SONNET, requests: 2, inputTokens: 1_000_000 }),
+        row({ model: "claude-mystery-1", requests: 3, inputTokens: 1_000_000 }),
+        row({ model: null, requests: 1, inputTokens: 1_000_000 }),
+      ];
+      const s = computeDailyStats({ ...base, events, pricing: PRICING });
+      expect(s.player.claude).toMatchObject({ requests: 6, inputTokens: 3_000_000, unpricedRequests: 4, spendUsd: 2 });
+    });
+
+    it("player and demo are counted apart", () => {
+      const events = [
+        row({ source: "player", model: "claude-mystery-1", requests: 2 }),
+        row({ source: "demo", model: null, requests: 1 }),
+        row({ source: "demo", model: SONNET, requests: 4 }),
+      ];
+      const s = computeDailyStats({ ...base, events, pricing: PRICING });
+      expect(s.player.claude).toMatchObject({ requests: 2, unpricedRequests: 2 });
+      expect(s.demo.claude).toMatchObject({ requests: 5, unpricedRequests: 1 });
+    });
+
+    it("bot_failed rows never count, even with no model and requests set", () => {
+      const events = [row({ kind: "bot_failed", ok: false, reason: null, requests: 1, ms: 0, model: null })];
+      const s = computeDailyStats({ ...base, events, pricing: PRICING });
+      expect(s.player.claude).toMatchObject({ requests: 0, unpricedRequests: 0 });
+    });
+
+    it("the route's JSON carries unpricedRequests for both sources", async () => {
+      setup();
+      store.recordUsage(row({ source: "player", model: "claude-mystery-1", requests: 2 }));
+      store.recordUsage(row({ source: "player", model: SONNET, requests: 1 }));
+      store.recordUsage(row({ source: "demo", model: null, requests: 3 }));
+      const body = (await stats("?date=2026-11-15")).body;
+      expect(body.version).toBe(1);
+      expect(body.player.claude).toMatchObject({ requests: 3, unpricedRequests: 2 });
+      expect(body.demo.claude).toMatchObject({ requests: 3, unpricedRequests: 3 });
+    });
   });
 
   it("loadPricing reads config/models.json pricingPerMTok", () => {
