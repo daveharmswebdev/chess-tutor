@@ -5,6 +5,7 @@
 // #52 (FR-24): a graded try shows as a short pop-up over the 'Bot' row, not in the tutor panel.
 // #54 (FR-25): the move list shows the tutor's notes (MoveList.tsx).
 // #84 (FR-1, NFR-14): a bot-strength picker for new games, and the saved game's own strength.
+// #117: the modern look's page shell: a top bar and a code-written headline (PageShell.tsx, FR-10).
 import { BOT_STRENGTH, type Color } from "@chess-tutor/chess-core";
 import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { Chessboard, type ChessboardOptions } from "react-chessboard";
@@ -15,6 +16,7 @@ import { ConnectionNotice } from "./ConnectionNotice.tsx";
 import { createGameController } from "./controller.ts";
 import { GameActions } from "./GameActions.tsx";
 import { MoveList } from "./MoveList.tsx";
+import { focusNewGameControls, Headline, NEW_GAME_CONTROLS_ID, TopBar } from "./PageShell.tsx";
 import { boardFen, gameReducer, initialGameState, isPlayersTurn, statusText } from "./game-state.ts";
 import { createStore } from "./store.ts";
 import { GameStrength, StrengthPicker } from "./Strength.tsx";
@@ -105,74 +107,75 @@ export function App() {
 
   return (
     <div className="app">
-      <header>
-        <h1>Chess Tutor</h1>
-      </header>
-      <main>
-        <div className="board-column">
-          <TryToast result={state.tryResult} />
-          <BoardSide fen={fen} playerColor={playerColor} side="top" />
-          <section className="board" data-testid="board" data-locked={myTurn ? "false" : "true"} data-fen={fen}>
-            <Chessboard options={options} />
-          </section>
-          <BoardSide fen={fen} playerColor={playerColor} side="bottom" />
+      <TopBar game={game} onNewGame={() => focusNewGameControls(document)} />
+      <main className="page">
+        <Headline state={state} />
+        <div className="columns">
+          <div className="board-column">
+            <TryToast result={state.tryResult} />
+            <BoardSide fen={fen} playerColor={playerColor} side="top" />
+            <section className="board" data-testid="board" data-locked={myTurn ? "false" : "true"} data-fen={fen}>
+              <Chessboard options={options} />
+            </section>
+            <BoardSide fen={fen} playerColor={playerColor} side="bottom" />
+          </div>
+          <aside className="side">
+            <div className="panel controls" id={NEW_GAME_CONTROLS_ID} tabIndex={-1}>
+              <fieldset disabled={state.busy}>
+                <legend>Play as</legend>
+                <label>
+                  <input
+                    type="radio"
+                    name="color"
+                    data-testid="color-white"
+                    checked={color === "w"}
+                    onChange={() => setColor("w")}
+                  />
+                  White
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="color"
+                    data-testid="color-black"
+                    checked={color === "b"}
+                    onChange={() => setColor("b")}
+                  />
+                  Black
+                </label>
+              </fieldset>
+              <StrengthPicker value={strength} disabled={state.busy} onChange={setStrength} />
+              <button
+                type="button"
+                className="primary"
+                data-testid="new-game"
+                disabled={state.busy}
+                onClick={() => void controller.newGame(color, strength)}
+              >
+                New game
+              </button>
+            </div>
+
+            <div className="panel status" role="status" aria-live="polite">
+              <p data-testid="status">{statusText(state)}</p>
+              {error && (
+                <p className="error" data-testid="status-error">
+                  {error}
+                </p>
+              )}
+              <GameStrength game={game} />
+              <ConnectionNotice state={state} onNewGame={() => void controller.newGame(color, strength)} />
+            </div>
+
+            <div className="panel">
+              <h2>Moves</h2>
+              <MoveList moves={game?.moves ?? []} notes={game?.notes ?? []} />
+              <GameActions state={state} controller={controller} />
+            </div>
+
+            <TutorPanel state={state} controller={controller} />
+          </aside>
         </div>
-        <aside className="side">
-          <div className="panel controls">
-            <fieldset disabled={state.busy}>
-              <legend>Play as</legend>
-              <label>
-                <input
-                  type="radio"
-                  name="color"
-                  data-testid="color-white"
-                  checked={color === "w"}
-                  onChange={() => setColor("w")}
-                />
-                White
-              </label>
-              <label>
-                <input
-                  type="radio"
-                  name="color"
-                  data-testid="color-black"
-                  checked={color === "b"}
-                  onChange={() => setColor("b")}
-                />
-                Black
-              </label>
-            </fieldset>
-            <StrengthPicker value={strength} disabled={state.busy} onChange={setStrength} />
-            <button
-              type="button"
-              className="primary"
-              data-testid="new-game"
-              disabled={state.busy}
-              onClick={() => void controller.newGame(color, strength)}
-            >
-              New game
-            </button>
-          </div>
-
-          <div className="panel status" role="status" aria-live="polite">
-            <p data-testid="status">{statusText(state)}</p>
-            {error && (
-              <p className="error" data-testid="status-error">
-                {error}
-              </p>
-            )}
-            <GameStrength game={game} />
-            <ConnectionNotice state={state} onNewGame={() => void controller.newGame(color, strength)} />
-          </div>
-
-          <div className="panel">
-            <h2>Moves</h2>
-            <MoveList moves={game?.moves ?? []} notes={game?.notes ?? []} />
-            <GameActions state={state} controller={controller} />
-          </div>
-
-          <TutorPanel state={state} controller={controller} />
-        </aside>
       </main>
     </div>
   );
