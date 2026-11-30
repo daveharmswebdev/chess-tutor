@@ -241,7 +241,8 @@ body {
   }
 }
 
-/* The palette has no green: a right try is in the text colour (with its check mark), a wrong one red. */
+/* The palette has no green: a right try is in the text colour (with its check mark), a wrong one red.
+   Both on --surface, at least 4.5:1 in both themes (#119); the border takes the text's colour. */
 .try-toast.good {
   color: var(--text);
 }
@@ -440,10 +441,11 @@ fieldset:disabled label {
   color: var(--error);
 }
 
-/* #47: "Reconnecting…" and "Game not found." */
+/* #47: "Reconnecting…" (--text on --surface) and "Game not found." (--error on --surface), #119. */
 .status p.notice {
   margin-top: 4px;
   font-weight: 400;
+  color: var(--text);
 }
 
 .status div.error {
@@ -618,31 +620,92 @@ fieldset:disabled label {
   margin: 0;
 }
 
-/* Tutor panel (#7) */
+/* The tutor card (#7, restyled in #119): the 'Tutor' label with a 'Key moment' chip while a question
+   is open, then its blocks 14px apart (the card's gap, so no margins of their own). Text pairs, both
+   themes: --text, --muted and --error on --surface; --text on --surface-2 (the question box);
+   --accent-soft-text on --accent-soft-bg (the chip). All at least 4.5:1. */
+.tutor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
 .tutor p {
-  margin: 0 0 8px;
+  margin: 0;
+}
+
+.tutor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tutor .tutor-header h2 {
+  margin: 0;
+  letter-spacing: 0.06em;
+}
+
+.tutor-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft-bg);
+  color: var(--accent-soft-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.tutor-thinking {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .tutor-thinking p:first-child {
   font-weight: 600;
 }
 
-/* The tutor's question in the serif italic (#117); the panel itself is rebuilt in #119. */
-.tutor-question {
+/* The question in a shaded box, in the upright serif (the design keeps italics for move notes, #120). */
+.tutor .tutor-question {
   white-space: pre-line;
+  padding: 14px 16px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
   font-family: var(--font-serif);
-  font-style: italic;
+  font-style: normal;
   font-weight: 400;
-  font-size: 1.15rem;
-  line-height: 1.4;
+  font-size: 21px;
+  line-height: 1.35;
 }
 
 .tutor p.error {
   color: var(--error);
 }
 
+/* The reveal stays tied to the answer by the accent rule on its left. */
 .tutor-reveal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   border-left: 3px solid var(--accent);
-  padding-left: 8px;
+  padding: 2px 0 2px 12px;
   white-space: pre-line;
+}
+
+/* Show me (primary) and Hint (secondary) under it, full width. */
+.tutor .tutor-actions {
+  flex-direction: column;
+  align-items: stretch;
+  margin-top: 0;
+}
+
+@media (max-width: 760px) {
+  .tutor .tutor-question {
+    font-size: 19px;
+  }
 }
