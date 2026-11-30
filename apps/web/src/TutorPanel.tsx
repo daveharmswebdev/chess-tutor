@@ -4,20 +4,18 @@
 // No hooks, so tests can render it on the server or call it directly. Everything shown comes
 // from the server (GameView.tutor and tutor_* events); nothing here invents a move.
 import type { Arrow } from "react-chessboard";
+import { arrowColor, type BoardTheme } from "./board-theme.ts";
 import type { GameController } from "./controller.ts";
 import { canHint, canReveal, tutorArrows, tutorStatusOf, type GameState } from "./game-state.ts";
 
 export type TutorPanelHandlers = Pick<GameController, "hint" | "reveal">;
 
-const QUESTION_ARROW = "rgba(33, 150, 243, 0.8)";
-const REVEAL_ARROW = "rgba(76, 175, 80, 0.85)";
-
-/** The tutor's arrows in react-chessboard's shape (`options.arrows`); at most 3. */
-export function chessboardArrows(state: GameState): Arrow[] {
+/** The tutor's arrows in react-chessboard's shape (`options.arrows`); at most 3, in the theme's red (#118). */
+export function chessboardArrows(state: GameState, theme: BoardTheme = "light"): Arrow[] {
   return tutorArrows(state).map((a) => ({
     startSquare: a.from,
     endSquare: a.to,
-    color: a.kind === "reveal" ? REVEAL_ARROW : QUESTION_ARROW,
+    color: arrowColor(a.kind === "reveal" ? "reveal" : "question", theme),
   }));
 }
 
