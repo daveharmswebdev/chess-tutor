@@ -54,7 +54,7 @@ function emptyCounts(gamesStarted: number): UsageCounts {
     tutorReplies: 0,
     tutorLatencyMs: { p50: null, p95: null },
     errors: {},
-    claude: { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, spendUsd: 0 },
+    claude: { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, spendUsd: 0, unpricedRequests: 0 },
   };
 }
 
@@ -92,7 +92,8 @@ export interface DailyStatsInput {
  * The counting rules (FR-29): replies are tutor rows with ok true, latency is nearest-rank over
  * their ms, errors are failed tutor rows by reason plus bot_failed rows (zero counts absent),
  * and claude sums every tutor row, failed and dropped asks included (NFR-5). Spend is priced
- * per row's model and rounded to 4 decimals at the end. Never copies a game id or any text.
+ * per row's model and rounded to 4 decimals at the end; the requests of rows with no price (unknown
+ * or null model) are counted in unpricedRequests (#115). Never copies a game id or any text.
  */
 export function computeDailyStats(input: DailyStatsInput): DailyStats {
   const counts: Record<GameSource, UsageCounts> = {
@@ -124,6 +125,8 @@ export function computeDailyStats(input: DailyStatsInput): DailyStats {
     c.claude.cacheCreationInputTokens += e.cacheCreationInputTokens;
     const price = e.model === null ? undefined : Object.hasOwn(input.pricing, e.model) ? input.pricing[e.model] : undefined;
     if (!price) {
+      // Its requests added nothing to spend: "cost unknown", not "cost nothing" (#115).
+      c.claude.unpricedRequests += e.requests;
       unknown.add(e.model);
       continue;
     }
