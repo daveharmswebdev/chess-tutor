@@ -305,6 +305,12 @@ export interface UsageCounts {
     cacheCreationInputTokens: number;
     /** Priced from config/models.json pricingPerMTok for the model that served each ask; USD, 4 decimals. */
     spendUsd: number;
+    /**
+     * Requests counted in `requests` that added nothing to `spendUsd` because their model has no
+     * price in config/models.json, or no model was recorded (#115). 0 when every request was priced.
+     * Added to version 1 (an extra field, so version 1 readers are unaffected).
+     */
+    unpricedRequests: number;
   };
 }
 
