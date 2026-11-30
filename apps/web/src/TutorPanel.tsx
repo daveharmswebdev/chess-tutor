@@ -3,6 +3,8 @@
 // shows as a pop-up near the board (TryToast, #52, FR-24).
 // No hooks, so tests can render it on the server or call it directly. Everything shown comes
 // from the server (GameView.tutor and tutor_* events); nothing here invents a move.
+// The tutor card (#119): a 'Tutor' label (still the h2) with a 'Key moment' chip while a question is
+// open, the question in a shaded serif box, Show me as the primary button and Hint under it.
 import type { Arrow } from "react-chessboard";
 import { arrowColor, type BoardTheme } from "./board-theme.ts";
 import type { GameController } from "./controller.ts";
@@ -28,7 +30,14 @@ export function TutorPanel({ state, controller }: { state: GameState; controller
 
   return (
     <div className="panel tutor" data-testid="tutor-panel">
-      <h2>Tutor</h2>
+      <div className="tutor-header">
+        <h2>Tutor</h2>
+        {t.open && t.question && (
+          <span className="tutor-chip" data-testid="tutor-key-moment">
+            Key moment
+          </span>
+        )}
+      </div>
       {!game && <p className="muted">The tutor comments on key moments of your game once it starts.</p>}
       {game && !status.available && (
         <p className="muted" data-testid="tutor-unavailable">
@@ -72,9 +81,15 @@ export function TutorPanel({ state, controller }: { state: GameState; controller
         </p>
       )}
       {game && (
-        <div className="actions">
+        <div className="actions tutor-actions">
           {t.open && t.question && (
-            <button type="button" data-testid="tutor-show-me" disabled={!canReveal(state)} onClick={() => void controller.reveal()}>
+            <button
+              type="button"
+              className="primary"
+              data-testid="tutor-show-me"
+              disabled={!canReveal(state)}
+              onClick={() => void controller.reveal()}
+            >
               Show me
             </button>
           )}

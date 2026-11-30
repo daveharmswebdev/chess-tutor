@@ -151,6 +151,64 @@ describe("tutor panel", () => {
   });
 });
 
+// #119: the tutor card. A 'Key moment' chip only while a question is open (the condition that
+// shows Show me); Show me is the primary button, Hint the secondary.
+describe("tutor card (#119)", () => {
+  const chip = 'data-testid="tutor-key-moment"';
+  const q = ev({ type: "tutor_reply", question: question() });
+  // A grade the page did not try from (no tryMove): the question closes but stays on the panel.
+  const closeQ = ev({ type: "tutor_attempt", questionId: "q1", move: NF3, correct: false, cpLoss: 85 });
+
+  it("keeps 'Tutor' as the card's heading, styled as its label", () => {
+    expect(html(at(afterD5()))).toMatch(/<div class="tutor-header"><h2[^>]*>Tutor<\/h2>/);
+    expect(html(initialGameState)).toMatch(/<h2[^>]*>Tutor<\/h2>/);
+  });
+
+  it("shows the Key moment chip while a question is open", () => {
+    const s = at(afterD5(), q);
+    expect(s.tutor.open).toBe(true);
+    const out = html(s);
+    expect(out).toContain(chip);
+    expect(out).toContain(">Key moment<");
+  });
+
+  it("keeps the chip while the reveal shows on a still-open question", () => {
+    const out = html(at(afterD5(), q, { type: "tutor_reveal_received", reveal: reveal() }));
+    expect(out).toContain('data-testid="tutor-reveal"');
+    expect(out).toContain(chip);
+  });
+
+  it("shows no chip before a game, when idle, thinking, unavailable, failed or with a notice", () => {
+    const states = [
+      initialGameState,
+      at(afterD5()),
+      at(afterD5(), ev({ type: "tutor_thinking", kind: "opponent_left_book" })),
+      at(afterD5({ tutor: tutorStatus({ available: false, reason: "Coaching is off: no API key is set." }) })),
+      at(afterD5(), ev({ type: "tutor_failed", message: "The tutor could not answer this time." })),
+      at(afterD5(), { type: "tutor_notice", message: "Not possible right now: the tutor is busy" }),
+    ];
+    for (const s of states) expect(html(s)).not.toContain(chip);
+  });
+
+  it("drops the chip once the question closes, also with the reveal still shown", () => {
+    const closed = at(afterD5(), q, closeQ);
+    expect(closed.tutor.open).toBe(false);
+    expect(html(closed)).toContain('data-testid="tutor-question"');
+    expect(html(closed)).not.toContain(chip);
+    const revealed = at(afterD5(), q, { type: "tutor_reveal_received", reveal: reveal() }, closeQ);
+    expect(revealed.tutor.open).toBe(false);
+    expect(html(revealed)).toContain('data-testid="tutor-reveal"');
+    expect(html(revealed)).not.toContain(chip);
+  });
+
+  it("makes Show me the primary button and leaves Hint secondary, Show me first", () => {
+    const out = html(at(afterD5(), q));
+    expect(button(out, "tutor-show-me")).toMatch(/class="primary"/);
+    expect(button(out, "tutor-hint")).not.toContain("primary");
+    expect(out.indexOf("tutor-show-me")).toBeLessThan(out.indexOf("tutor-hint"));
+  });
+});
+
 describe("board arrows", () => {
   it("maps the question's arrows to react-chessboard arrows", () => {
     const s = at(afterD5(), ev({ type: "tutor_reply", question: question() }));
