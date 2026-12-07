@@ -64,6 +64,8 @@ export function failureMessage(reason: TutorFailureReason): string {
       return `${AUTH_REASON} The game goes on without the tutor.`;
     case "rate_limited":
       return "The tutor is busy right now (rate limited). Try Hint again in a minute.";
+    case "spend_limit": // coaching stays on: the limit can be raised at any time (#9)
+      return "The tutor has reached its spending limit, so it can't answer right now. You can keep playing.";
     case "api_unavailable":
       return "The tutor could not be reached. The game goes on; try Hint again later.";
     default:

@@ -1,3 +1,4 @@
+import type { GameView } from "@chess-tutor/chess-core";
 import { BOT_FAILED, usageCostUsd, type Pricing } from "./stats.ts";
 import type { UsageEvent, UsageLedger } from "./store.ts";
 
@@ -5,7 +6,12 @@ import type { UsageEvent, UsageLedger } from "./store.ts";
  * The monthly budget guard (#9: NFR-4, NFR-5, NFR-9). It adds up this UTC calendar month's Claude
  * spend from the usage ledger; once that reaches the cap, coaching is paused until the month ends.
  * Every row counts: player and demo, failed and cancelled asks too.
+ *
+ * The spend readout comes from the same running total, plus one per game (read from the ledger the
+ * first time the game is seen, then kept up to date here).
  */
+
+export type SpendView = NonNullable<GameView["spend"]>;
 
 /** config/tutor.json budget.monthlySoftCapUsd and the prices to count with. */
 export interface BudgetSettings {
@@ -14,7 +20,7 @@ export interface BudgetSettings {
 }
 
 export interface BudgetGuardOptions extends BudgetSettings {
-  ledger: Pick<UsageLedger, "usageBetween">;
+  ledger: Pick<UsageLedger, "usageBetween" | "usageForGame">;
   log: { warn(obj: object, msg: string): void };
   /**
    * The month could not be read at first, and once it could, it was already at the cap. Called in
@@ -36,6 +42,8 @@ export interface BudgetGuard {
    * counts). True when this row reached the cap.
    */
   add(row: UsageEvent, written: boolean): boolean;
+  /** The spend readout for a game at `at`, rounded; null for a part that cannot be read. Never throws. */
+  spend(gameId: string, at: Date): SpendView;
 }
 
 const MONTHS = [
@@ -45,6 +53,16 @@ const MONTHS = [
 
 /** Sums of many small floats may land just under the cap they really reach. */
 const EPSILON_USD = 1e-9;
+
+const round4 = (usd: number) => Math.round(usd * 1e4) / 1e4;
+
+/** One game's running total. */
+interface GameSpend {
+  /** False until the ledger's rows are in `total`. */
+  seeded: boolean;
+  /** Before seeding: only the rows whose ledger write failed (a read finds the others). */
+  total: number;
+}
 
 const monthKey = (at: Date) => at.getUTCFullYear() * 12 + at.getUTCMonth();
 const monthStart = (key: number) => new Date(Date.UTC(Math.floor(key / 12), key % 12, 1));
@@ -68,6 +86,9 @@ export function createBudgetGuard(opts: BudgetGuardOptions): BudgetGuard {
   let unwritten = 0;
   /** A read of this month has failed (warned about once). */
   let readFailed = false;
+  const gameSpends = new Map<string, GameSpend>();
+  /** The last per-game read failed (warned about once until one works). */
+  let gameReadFailed = false;
   const warnedModels = new Set<string | null>();
 
   const reached = () => total + EPSILON_USD >= capUsd;
@@ -86,10 +107,31 @@ export function createBudgetGuard(opts: BudgetGuardOptions): BudgetGuard {
   }
 
   function logReached(): void {
-    log.warn({ spentUsd: Math.round(total * 1e4) / 1e4, capUsd }, "monthly budget reached: coaching paused until next month");
+    log.warn({ spentUsd: round4(total), capUsd }, "monthly budget reached: coaching paused until next month");
   }
 
-  function sync(at: Date): void {
+  function gameSpend(gameId: string): GameSpend {
+    let g = gameSpends.get(gameId);
+    if (!g) gameSpends.set(gameId, (g = { seeded: false, total: 0 }));
+    return g;
+  }
+
+  /** Reads the game's rows from the ledger if that has not been done; a failed read is tried again next time. */
+  function syncGame(gameId: string): GameSpend {
+    const g = gameSpend(gameId);
+    if (g.seeded || !ledger.usageForGame) return g;
+    try {
+      g.total += ledger.usageForGame(gameId).reduce((sum, row) => sum + cost(row), 0);
+      g.seeded = true;
+      gameReadFailed = false;
+    } catch (err) {
+      if (!gameReadFailed) log.warn({ gameId, err }, "budget: could not read this game's usage; trying again later");
+      gameReadFailed = true;
+    }
+    return g;
+  }
+
+  function syncMonth(at: Date): void {
     const key = monthKey(at);
     if (key !== month) {
       month = key;
@@ -118,9 +160,9 @@ export function createBudgetGuard(opts: BudgetGuardOptions): BudgetGuard {
   }
 
   return {
-    sync,
+    sync: syncMonth,
     pauseReason(at) {
-      sync(at);
+      syncMonth(at);
       return reached() ? budgetPauseReason(capUsd, at) : null;
     },
     add(row, written) {
@@ -128,9 +170,22 @@ export function createBudgetGuard(opts: BudgetGuardOptions): BudgetGuard {
       const before = reached();
       total += usd;
       if (!written) unwritten += usd;
+      if (row.gameId !== null) {
+        const g = gameSpend(row.gameId);
+        if (g.seeded || !written) g.total += usd;
+      }
       if (before || !reached()) return false;
       logReached();
       return true;
+    },
+    spend(gameId, at) {
+      syncMonth(at);
+      const g = syncGame(gameId);
+      return {
+        gameUsd: g.seeded ? round4(g.total) : null,
+        monthUsd: seeded ? round4(total) : null,
+        monthlyCapUsd: capUsd,
+      };
     },
   };
 }
