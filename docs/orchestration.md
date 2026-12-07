@@ -38,6 +38,7 @@ through the coordinator**; spokes never talk to each other.
 | tutor-agent | implementation | `packages/tutor/**`, `prompts/**`, `evals/**` |
 | server-agent | implementation | `apps/server/**` |
 | web-agent | implementation | `apps/web/**` |
+| wiki-agent | implementation | `docs/wiki/**`, `packages/wiki/**` (ADR-008) |
 | reviewer | read-only | nothing; reviews a commit range |
 | researcher | read-only | nothing; answers API and docs questions with sources (no shell) |
 | *coordinator* | hub | everything else: `docs/`, `config/`, `.claude/`, root config, dependencies |

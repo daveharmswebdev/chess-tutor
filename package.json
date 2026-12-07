@@ -18,6 +18,8 @@
     "check:glossary": "node --no-warnings .claude/scripts/check-glossary.ts",
     "glossary:stamp": "node --no-warnings .claude/scripts/check-glossary.ts --stamp",
     "check:implements": "node --no-warnings .claude/scripts/check-implements.ts",
+    "wiki:check": "node --no-warnings packages/wiki/src/cli.ts check",
+    "wiki:bundle": "node --no-warnings packages/wiki/src/cli.ts bundle",
     "bot:latency": "node --env-file-if-exists=.env --experimental-strip-types --no-warnings=ExperimentalWarning scripts/bot-latency.ts"
   },
   "devDependencies": {
