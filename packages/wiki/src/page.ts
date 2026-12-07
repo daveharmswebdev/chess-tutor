@@ -1,6 +1,7 @@
 // A wiki page: YAML front matter plus a Markdown body. The format is described in docs/wiki/README.md.
 import { parseDocument } from "yaml";
 import { z } from "zod";
+import { scanBody, type Heading } from "./body.ts";
 
 const text = z.string().trim().min(1, "must not be blank");
 const requirementId = z.string().regex(/^(?:FR|NFR|BR|IR)-\d+$/, "must be a requirement ID such as FR-3");
@@ -66,8 +67,8 @@ export interface Page {
   meta: z.infer<typeof metaSchema>;
   /** The Markdown after the front matter. */
   body: string;
-  /** The body's `## ` headings; `id` comes from the marker on the next line, if there is one. */
-  headings: { title: string; id: string | null }[];
+  /** The body's `## ` headings. */
+  headings: Heading[];
 }
 
 export type ParseResult = { ok: true; page: Page } | { ok: false; problems: string[] };
@@ -95,30 +96,7 @@ export function parsePage(path: string, source: string): ParseResult {
 
   const body = source.slice(m[0].length);
   const slug = path.replace(/^.*\//, "").replace(/\.md$/, "");
-  return { ok: true, page: { path, slug, meta: meta.data, body, headings: headings(body) } };
-}
-
-/** The `## ` headings, skipping code fences. */
-function headings(body: string): Page["headings"] {
-  const found: Page["headings"] = [];
-  const lines = body.split(/\r?\n/);
-  let fence: string | null = null;
-  lines.forEach((line, i) => {
-    const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (fence !== null) {
-      if (mark?.[1]!.startsWith(fence) && mark[2]!.trim() === "") fence = null;
-      return;
-    }
-    if (mark) {
-      fence = mark[1]!;
-      return;
-    }
-    const title = /^##[ \t]+(.+?)[ \t]*$/.exec(line)?.[1];
-    if (title === undefined) return;
-    const id = /^<!--\s*section:\s*([a-z0-9-]+)\s*-->\s*$/.exec(lines[i + 1] ?? "")?.[1] ?? null;
-    found.push({ title, id });
-  });
-  return found;
+  return { ok: true, page: { path, slug, meta: meta.data, body, headings: scanBody(body).headings } };
 }
 
 function firstLine(s: string): string {

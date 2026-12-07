@@ -12,7 +12,7 @@ it("is 8 hex characters", () => expect(wordingSha(page(pageText()))).toMatch(/^[
 
 describe.each([
   ["title", "title: The bot", "title: Our bot"],
-  ["promises", "promises: [FR-3]", "promises: [FR-3, FR-4]"],
+  ["promises", "promises: []", "promises: [FR-3]"],
   ["state", "state: kept", "state: at-risk"],
   ["a claim's text", "{ text: It plays", "{ text: It always plays"],
   ["the body", "Because.", "Because we say so."],
@@ -29,7 +29,7 @@ describe.each([
     });
   });
 
-  it("fails the check", () => expect(check(text)).toEqual([`${PATH}: the page's wording changed since it was agreed`]));
+  it("fails the check", () => expect(check(text)).toContain(`${PATH}: the page's wording changed since it was agreed`));
 });
 
 it("a claim pointed at different evidence is a change of wording", () => {
@@ -59,11 +59,11 @@ describe("not a change of wording", () => {
   it("reordered YAML keys", () =>
     same(
       agreed()
-        .replace("title: The bot plays at your strength\npromises: [FR-3]\n", "promises: [FR-3]\ntitle: The bot plays at your strength\n")
+        .replace("title: The bot plays at your strength\npromises: []\n", "promises: []\ntitle: The bot plays at your strength\n")
         .replace("{ text: It plays at your strength, evidence: strength }", "{ evidence: strength, text: It plays at your strength }"),
     ));
 
-  it("YAML formatting", () => same(agreed().replace("promises: [FR-3]", 'promises:\n  - "FR-3" # the promise')));
+  it("YAML formatting", () => same(agreed().replace("state: kept", 'state:   "kept" # the state')));
 
   it("Windows line endings", () => same(agreed().replaceAll("\n", "\r\n")));
 

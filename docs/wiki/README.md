@@ -15,12 +15,12 @@ Every section names its sources: a requirement, a file, an issue and so on. When
 | The reader sees | It means |
 |---|---|
 | Current as of e4baa08, affirmed 6 Dec 2026 by the owner | The page's wording and its sources are as they were when the owner agreed. |
-| Out of date: FR-3 changed on 9 Dec 2026 | A source changed or was dropped from the page, or the page's own wording changed. The page stays up, marked, until the owner agrees again. The date is left out when the history doesn't show it. |
+| Out of date: FR-3 changed on 9 Dec 2026 | A source changed, or was added to or dropped from the page, or the page's own wording changed. The page stays up, marked, until the owner agrees again. The date is left out when the history doesn't show it. |
 | Not agreed yet | A draft. These don't reach `main`. |
 
 Web pages outside this project aren't re-visited yet. A change to one is noticed only when someone records its new fingerprint; the date shown is the day it was retrieved.
 
-The line is worked out each time and never stored in the page. A changed source doesn't block a merge. Changed wording, or a dropped source, does: the owner has to agree first.
+The line is worked out each time and never stored in the page. A changed source doesn't block a merge. Changed wording, or an added or dropped source, does: the owner has to agree first.
 
 ## What a page looks like
 
@@ -67,7 +67,7 @@ The opening time is set to 09:00.
 The question is open in issue 999.
 ```
 
-**The words.** The headline gives the promise and whether it's kept. The first paragraph is for someone who reads nothing else: what we promised, whether it's kept, the one caveat, what's open. Below it, one section per claim, headed by that claim. Don't write a freshness line. Fold engineering detail away inside a section, with no `##` headings in it.
+**The words.** The headline gives the promise and whether it's kept. The first paragraph is for someone who reads nothing else: what we promised, whether it's kept, the one caveat, what's open. Below it, one section per claim, headed by that claim, word for word. Every section says something; a heading alone isn't evidence.
 
 ## For whoever drafts a page
 
@@ -76,13 +76,20 @@ The block between the `---` lines:
 | Field | What goes there |
 |---|---|
 | `title` | The promise in plain words |
-| `promises` | The requirement IDs it's about; `[]` if none |
+| `promises` | The requirement IDs it's about; `[]` if none. Each must also be a `requirement` source in some section, so that rewording the promise marks the page out of date. |
 | `state` | `kept`, `at-risk` or `not-yet` |
-| `claims` | Each claim in the first paragraph, and the id of the section that backs it |
+| `claims` | Each claim in the first paragraph, and the id of the section that backs it. No two claims share a section. |
 | `sections` | Each section's id (lowercase letters, digits, hyphens) and at least one source |
 | `affirmed` | The owner's agreement: who, when, the commit it was checked against, `wording` (the fingerprint of the title, promises, state, claims and body; `wordingSha` in `packages/wiki` computes it), and `fingerprints`, one for each source on the page and no others. Leave `affirmed` out of a new draft. When you update an agreed page, leave the old record as it is. |
 
-Every `##` heading needs its section id on the very next line, as `<!-- section: id -->`. Readers don't see it.
+The text below it follows a few strict rules, so that nothing on the page escapes the checks:
+
+- **Headings.** One `#` headline, then one `##` heading per claim, matching the claim's text (spacing and a final full stop aside). Start them at the very beginning of the line; don't underline text with `---` or `===` instead. `###` headings are free to use.
+- **Section ids.** Every `##` heading needs its section id on the very next line, as `<!-- section: id -->`. Readers don't see it. No other comments.
+- **Code blocks.** Start the fence at the beginning of the line, and close it.
+- **Folded detail.** Use `<details>` and `<summary>` inside a section, with a blank line after the tags and no `##` heading inside. Don't start a line with any other HTML.
+- **Freshness.** Don't start a line with "Current as of", "Out of date:" or "Not agreed yet". Code writes that line.
+- **Place.** Pages sit directly in this folder, not in a subfolder.
 
 Sources:
 

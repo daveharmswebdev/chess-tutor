@@ -27,8 +27,13 @@ export function statusOf(page: Page, commit: string, deps: Deps): Status {
       continue;
     }
     if (now.result === "found" && now.fingerprint === agreed) continue;
-    const date = (now.result === "found" ? now.changedOn : null) ?? firstChange(source, agreed, affirmed, commit, deps);
     reported.add(key);
+    if (agreed === undefined) {
+      changed.push({ key, changed_on: null });
+      reasons.push(`${sourceLabel(source)} was added to the page`);
+      continue;
+    }
+    const date = (now.result === "found" ? now.changedOn : null) ?? firstChange(source, agreed, affirmed, commit, deps);
     changed.push({ key, changed_on: date });
     reasons.push(`${sourceLabel(source)} changed${date ? ` on ${plainDate(date)}` : ""}`);
   }
@@ -49,9 +54,9 @@ export function statusOf(page: Page, commit: string, deps: Deps): Status {
 }
 
 /** The date of the first commit since the agreement where the source differs; null when history can't tell. */
-function firstChange(source: Source, agreed: string | undefined, affirmed: Affirmed, commit: string, deps: Deps): string | null {
+function firstChange(source: Source, agreed: string, affirmed: Affirmed, commit: string, deps: Deps): string | null {
   const path = sourcePath(source);
-  if (path === null || agreed === undefined) return null;
+  if (path === null) return null;
   const differs = (sha: string) => {
     const f = fingerprintSource(source, sha, deps);
     return f.result !== "found" || f.fingerprint !== agreed;

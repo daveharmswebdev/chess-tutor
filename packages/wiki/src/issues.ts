@@ -8,7 +8,6 @@ interface GhItem {
   state: string;
   closedAt?: string | null;
   mergedAt?: string | null;
-  updatedAt?: string | null;
   url: string;
 }
 
@@ -36,12 +35,12 @@ export function defaultResolver(root: string): IssueResolver {
 
 function look(run: RunGh, kind: "issue" | "pr", number: number): IssueLookup {
   try {
-    const fields = kind === "pr" ? "state,closedAt,mergedAt,updatedAt,url" : "state,closedAt,updatedAt,url";
+    const fields = kind === "pr" ? "state,closedAt,mergedAt,url" : "state,closedAt,url";
     const item = JSON.parse(run([kind, "view", String(number), "--json", fields])) as GhItem;
     // `gh issue view` also answers for a PR's number.
     if (kind === "issue" && item.url.includes("/pull/")) return { result: "missing" };
     const at = item.state === "MERGED" ? item.mergedAt : item.state === "CLOSED" ? item.closedAt : null;
-    return { result: "found", state: item.state, changedOn: (at ?? item.updatedAt)?.slice(0, 10) ?? null };
+    return { result: "found", state: item.state, changedOn: at?.slice(0, 10) ?? null };
   } catch (e) {
     const { stderr, message } = e as { stderr?: unknown; message?: unknown };
     const reason = String(stderr || message || e).trim().split("\n")[0]!;

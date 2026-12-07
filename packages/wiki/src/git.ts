@@ -5,7 +5,7 @@ import type { Repo } from "./types.ts";
 export interface GitRepo extends Repo {
   /** The full sha of HEAD. */
   head(): string;
-  /** Paths of the files directly in `dir` (no trailing slash) at a commit. */
+  /** Paths of every file under `dir` at a commit, subfolders included. */
   list(commit: string, dir: string): string[];
 }
 
@@ -18,8 +18,8 @@ export function gitRepo(root: string): GitRepo {
       stdio: ["ignore", "pipe", "pipe"],
     });
 
-  const files = (commit: string, path: string): { path: string; sha: string }[] =>
-    git("ls-tree", "-z", "--full-tree", commit, "--", path)
+  const files = (commit: string, path: string, ...flags: string[]): { path: string; sha: string }[] =>
+    git("ls-tree", ...flags, "-z", "--full-tree", commit, "--", path)
       .split("\0")
       .flatMap((entry) => {
         const m = /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(entry);
@@ -31,7 +31,7 @@ export function gitRepo(root: string): GitRepo {
 
   return {
     head: () => git("rev-parse", "HEAD").trim(),
-    list: (commit, dir) => files(commit, `${dir}/`).map((f) => f.path),
+    list: (commit, dir) => files(commit, `${dir}/`, "-r").map((f) => f.path),
     blobSha,
     readFile(commit, path) {
       const sha = blobSha(commit, path);

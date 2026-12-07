@@ -2,11 +2,11 @@
 //   pnpm wiki:check                checks every page in docs/wiki; exits 1 and names every problem
 //   pnpm wiki:bundle --out <file>  writes every page at HEAD, with its status, as JSON
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { checkPage } from "./check.ts";
-import { gitRepo } from "./git.ts";
+import { gitRepo, type GitRepo } from "./git.ts";
 import { defaultResolver } from "./issues.ts";
 import { parsePage } from "./page.ts";
 import { statusOf } from "./status.ts";
@@ -43,25 +43,59 @@ export function main(args: string[], env: CliEnv): number {
   return 2;
 }
 
-/** The page files among `paths`, sorted by slug. */
-function pagePaths(paths: string[]): string[] {
-  return paths.filter((p) => p.endsWith(".md") && !NOT_PAGES.has(p)).sort();
+/**
+ * Sorts out everything under docs/wiki (a folder's path ends with "/"): the pages, sorted by slug, and
+ * a problem for anything that looks like a page but would be left out.
+ */
+function findPages(paths: string[]): { pages: string[]; problems: string[] } {
+  const pages: string[] = [];
+  const problems = new Set<string>();
+  for (const path of [...paths].sort()) {
+    const [name, ...below] = path.slice(WIKI.length + 1).split("/");
+    const folders = below.length ? [name!, ...below.slice(0, -1)] : [];
+    const misnamed = folders.findIndex((f) => f.endsWith(".md"));
+    if (misnamed >= 0) problems.add(`${WIKI}/${folders.slice(0, misnamed + 1).join("/")}: this is a folder, not a page`);
+    else if (!path.endsWith(".md")) continue;
+    else if (folders.length) problems.add(`${path}: pages must be directly in ${WIKI}, not in a subfolder`);
+    else if (!NOT_PAGES.has(path)) pages.push(path);
+  }
+  return { pages, problems: [...problems] };
+}
+
+/** Everything under docs/wiki on disk. */
+function onDisk(root: string): string[] {
+  const dir = join(root, WIKI);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { recursive: true, withFileTypes: true }).map(
+    (e) => relative(root, join(e.parentPath, e.name)).replaceAll(sep, "/") + (e.isDirectory() ? "/" : ""),
+  );
+}
+
+function reason(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function checkFile(env: CliEnv, path: string, head: string, repo: GitRepo): string[] {
+  let text: string;
+  try {
+    text = readFileSync(join(env.root, path), "utf8");
+  } catch (e) {
+    return [`${path}: can't be read: ${reason(e)}`];
+  }
+  const r = parsePage(path, text);
+  return r.ok ? checkPage(r.page, head, { repo, issues: env.issues }) : r.problems;
 }
 
 /** Checks the pages as they are on disk, against sources at HEAD, so a draft can be checked before it is committed. */
 function check(env: CliEnv): number {
-  const dir = join(env.root, WIKI);
-  const paths = pagePaths(existsSync(dir) ? readdirSync(dir).map((name) => `${WIKI}/${name}`) : []);
-  if (!paths.length) {
+  const { pages: paths, problems } = findPages(onDisk(env.root));
+  if (!paths.length && !problems.length) {
     env.log(`${WIKI} has no pages yet.`);
     return 0;
   }
   const repo = gitRepo(env.root);
   const head = repo.head();
-  const problems = paths.flatMap((path) => {
-    const r = parsePage(path, readFileSync(join(env.root, path), "utf8"));
-    return r.ok ? checkPage(r.page, head, { repo, issues: env.issues }) : r.problems;
-  });
+  problems.push(...paths.flatMap((path) => checkFile(env, path, head, repo)));
   for (const p of problems) env.error(p);
   const pages = `${paths.length} page${paths.length === 1 ? "" : "s"}`;
   if (problems.length) {
@@ -76,9 +110,9 @@ function check(env: CliEnv): number {
 function bundle(env: CliEnv, out: string): number {
   const repo = gitRepo(env.root);
   const commit = repo.head();
-  const problems: string[] = [];
+  const { pages: paths, problems } = findPages(repo.list(commit, WIKI));
   const pages: BundlePage[] = [];
-  for (const path of pagePaths(repo.list(commit, WIKI))) {
+  for (const path of paths) {
     const r = parsePage(path, repo.readFile(commit, path) ?? "");
     if (!r.ok) {
       problems.push(...r.problems);
@@ -96,7 +130,12 @@ function bundle(env: CliEnv, out: string): number {
     return 1;
   }
   const result: Bundle = { schema_version: 1, commit, pages };
-  writeFileSync(out, JSON.stringify(result, null, 2) + "\n");
+  try {
+    writeFileSync(out, JSON.stringify(result, null, 2) + "\n");
+  } catch (e) {
+    env.error(`can't write ${out}: ${reason(e)}`);
+    return 1;
+  }
   env.log(`Wrote ${pages.length} page${pages.length === 1 ? "" : "s"} at ${commit.slice(0, 7)} to ${out}`);
   return 0;
 }

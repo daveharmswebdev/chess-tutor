@@ -51,7 +51,7 @@ export function pageText(o: PageOptions = {}): string {
   return [
     "---",
     "title: The bot plays at your strength",
-    "promises: [FR-3]",
+    "promises: []",
     "state: kept",
     "claims:",
     "  - { text: It plays at your strength, evidence: strength }",

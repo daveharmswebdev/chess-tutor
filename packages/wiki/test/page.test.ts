@@ -10,7 +10,7 @@ const problems = (text: string): string => {
 
 describe("parsePage", () => {
   it("reads the front matter and leaves it out of the body", () => {
-    const p = page(pageText());
+    const p = page(pageText().replace("promises: []", "promises: [FR-3]"));
     expect(p.slug).toBe("strength");
     expect(p.meta.promises).toEqual(["FR-3"]);
     expect(p.meta.affirmed?.at).toBe("2026-12-06");

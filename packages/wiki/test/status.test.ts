@@ -134,6 +134,15 @@ describe("issues and PRs", () => {
       freshness: "Out of date: issue #9 changed on 9 Dec 2026",
     }));
 
+  it("no date when the issue is open again: GitHub's update date moves with every comment", () => {
+    const text = pageText({ sources: ["{ kind: issue, number: 9 }"], affirmed: { fingerprints: { "issue:9": "CLOSED" } } });
+    const deps = fakeDeps({}, () => ({ result: "found", state: "OPEN", changedOn: "2026-12-09" }));
+    expect(statusOf(page(text), "e4baa08", deps)).toMatchObject({
+      changed: [{ key: "issue:9", changed_on: null }],
+      freshness: "Out of date: issue #9 changed",
+    });
+  });
+
   it("out of date when the PR merges", () =>
     expect(status("pr", { result: "found", state: "MERGED", changedOn: "2026-12-09" }).freshness).toBe(
       "Out of date: PR #9 changed on 9 Dec 2026",
@@ -157,8 +166,19 @@ describe("agreement", () => {
       freshness: "Not agreed yet",
     }));
 
-  it("a source the agreement doesn't cover is never current", () =>
-    expect(statusOf(page(pageText({ affirmed: { fingerprints: {} } })), "e4baa08", fakeDeps()).status).toBe("out-of-date"));
+  it.each([
+    ["{ kind: file, path: a.txt }", "file:a.txt", "a.txt"],
+    ["{ kind: issue, number: 9 }", "issue:9", "issue #9"],
+    ['{ kind: external, url: "https://example.com/x", retrieved: 2026-12-01, fingerprint: abc }', "external:https://example.com/x", "https://example.com/x"],
+  ])("a source added since the agreement: %s", (source, key, label) => {
+    const deps = fakeDeps({ "a.txt": "a" }, () => ({ result: "found", state: "CLOSED", changedOn: "2026-12-09" }));
+    expect(statusOf(page(pageText({ sources: [source], affirmed: { fingerprints: {} } })), "e4baa08", deps)).toEqual({
+      status: "out-of-date",
+      changed: [{ key, changed_on: null }],
+      unverified: [],
+      freshness: `Out of date: ${label} was added to the page`,
+    });
+  });
 
   it("a source dropped since the agreement", () => {
     const text = pageText({ affirmed: { fingerprints: { "file:a.txt": "blob:a", "file:gone.txt": "x" } } });

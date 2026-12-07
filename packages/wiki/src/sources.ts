@@ -67,7 +67,9 @@ export type Fingerprint =
 export function fingerprintSource(s: Source, commit: string, deps: Deps): Fingerprint {
   if (s.kind === "issue" || s.kind === "pr") {
     const r = deps.issues(s.kind, s.number);
-    return r.result === "found" ? { result: "found", fingerprint: r.state, changedOn: r.changedOn } : r;
+    if (r.result !== "found") return r;
+    // GitHub doesn't say when an item was reopened, and its update date moves with every comment.
+    return { result: "found", fingerprint: r.state, changedOn: r.state === "OPEN" ? null : r.changedOn };
   }
   if (s.kind === "external") {
     // The recorded fingerprint; the URL is never fetched here.

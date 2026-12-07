@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { main } from "../src/cli.ts";
@@ -74,7 +74,7 @@ describe("bundle", () => {
       slug: "zed",
       path: "docs/wiki/zed.md",
       title: "The bot plays at your strength",
-      promises: ["FR-3"],
+      promises: [],
       state: "kept",
       status: "current",
       changed: [],
@@ -104,7 +104,39 @@ describe("bundle", () => {
     expect(existsSync(join(t.root, "b.json"))).toBe(false);
   });
 
+  it.each(["nowhere/b.json", "docs"])("says so when it can't write to %s", (out) => {
+    const t = tempRepo();
+    t.commit("2026-12-01", NO_PAGES);
+    expect(run(t.root, ["bundle", "--out", out])).toEqual({ code: 1, out: expect.stringMatching(/^can't write .*: E/) });
+  });
+
   it("needs --out", () => expect(run("/", ["bundle"]).code).toBe(2));
+});
+
+describe.each([
+  ["a page in a subfolder", "docs/wiki/sub/one.md", "docs/wiki/sub/one.md: "],
+  ["a page two folders down", "docs/wiki/a/b/README.md", "docs/wiki/a/b/README.md: "],
+  ["a folder named like a page", "docs/wiki/dir.md/x.txt", "docs/wiki/dir.md: "],
+])("%s", (_name, file, problem) => {
+  it("fails the check", () => {
+    const t = tempRepo();
+    t.commit("2026-12-01", { ...NO_PAGES, [file]: stamp(pageText()) });
+    expect(run(t.root, ["check"])).toEqual({ code: 1, out: expect.stringContaining(problem) });
+  });
+
+  it("stops the bundle", () => {
+    const t = tempRepo();
+    t.commit("2026-12-01", { ...NO_PAGES, [file]: stamp(pageText()) });
+    expect(run(t.root, ["bundle", "--out", "b.json"])).toEqual({ code: 1, out: expect.stringContaining(problem) });
+    expect(existsSync(join(t.root, "b.json"))).toBe(false);
+  });
+});
+
+it("a page that can't be opened fails the check readably", () => {
+  const t = tempRepo();
+  t.commit("2026-12-01", NO_PAGES);
+  symlinkSync("missing", join(t.root, "docs/wiki/link.md"));
+  expect(run(t.root, ["check"])).toEqual({ code: 1, out: expect.stringMatching(/docs\/wiki\/link\.md: can't be read/) });
 });
 
 it.each([[[]], [["dance"]], [["check", "--nope"]]])("prints usage for %j", (args) => {
@@ -124,7 +156,7 @@ describe("the gh resolver (gh itself faked)", () => {
       calls.push(args);
       return JSON.stringify({ state: "OPEN", closedAt: null, updatedAt: "2026-12-09T01:02:03Z", url: "https://github.com/o/r/issues/9" });
     });
-    expect(r("issue", 9)).toEqual({ result: "found", state: "OPEN", changedOn: "2026-12-09" });
+    expect(r("issue", 9)).toEqual({ result: "found", state: "OPEN", changedOn: null });
     r("issue", 9);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.slice(0, 3)).toEqual(["issue", "view", "9"]);

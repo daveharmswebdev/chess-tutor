@@ -1,5 +1,6 @@
 // What a page must satisfy to be on main (ADR-008 §1, §2, §6). Being out of date is not a problem here:
 // a code merge makes pages out of date until the owner agrees again.
+import { scanBody } from "./body.ts";
 import type { Page, Source } from "./page.ts";
 import { fingerprintSource, pageSources, sourceKey } from "./sources.ts";
 import type { Deps } from "./types.ts";
@@ -7,7 +8,14 @@ import { wordingSha } from "./wording.ts";
 
 /** Every problem with a page, each naming the page and the claim, section or source. */
 export function checkPage(page: Page, commit: string, deps: Deps): string[] {
-  return [...shape(page), ...evidence(page), ...sources(page, commit, deps), ...agreement(page)].map((p) => `${page.path}: ${p}`);
+  return [
+    ...shape(page),
+    ...scanBody(page.body).problems,
+    ...evidence(page),
+    ...promises(page, commit, deps),
+    ...sources(page, commit, deps),
+    ...agreement(page),
+  ].map((p) => `${page.path}: ${p}`);
 }
 
 function shape(page: Page): string[] {
@@ -25,7 +33,16 @@ function evidence({ meta, headings }: Page): string[] {
   for (const c of meta.claims) {
     const claim = `claim "${c.text}": its evidence section "${c.evidence}"`;
     if (!Object.hasOwn(meta.sections, c.evidence)) problems.push(`${claim} isn't in the front matter's sections`);
-    if (!inBody.includes(c.evidence)) problems.push(`${claim} has no heading in the body`);
+    const heading = headings.find((h) => h.id === c.evidence);
+    if (!heading) {
+      problems.push(`${claim} has no heading in the body`);
+      continue;
+    }
+    if (plain(heading.title) !== plain(c.text)) problems.push(`${claim} must have the claim as its heading, not "${heading.title}"`);
+    if (!heading.hasText) problems.push(`${claim} has no text`);
+  }
+  for (const id of claimed) {
+    if (meta.claims.filter((c) => c.evidence === id).length > 1) problems.push(`section "${id}" backs more than one claim: each needs its own`);
   }
   for (const id of Object.keys(meta.sections)) {
     if (!claimed.has(id)) problems.push(`section "${id}" (front matter) backs no claim`);
@@ -38,6 +55,24 @@ function evidence({ meta, headings }: Page): string[] {
     if (h.id === null) problems.push(`heading "${h.title}" backs no claim: it needs a <!-- section: id --> line right after it`);
   }
   return problems;
+}
+
+/** For comparing a heading with its claim: spacing and one trailing full stop don't matter. */
+function plain(s: string): string {
+  return s.replace(/\s+/g, " ").trim().replace(/ ?\.$/, "");
+}
+
+/** Each promise must be a source too, or rewording it wouldn't make the page out of date. */
+function promises(page: Page, commit: string, deps: Deps): string[] {
+  const keys = pageSources(page);
+  return [...new Set(page.meta.promises)].flatMap((id) => {
+    const source: Source = { kind: "requirement", id };
+    const exists = fingerprintSource(source, commit, deps).result === "found";
+    return [
+      ...(exists ? [] : [`promise ${id} isn't in docs/requirements.md`]),
+      ...(keys.has(sourceKey(source)) ? [] : [`promise ${id} isn't a requirement source in any section`]),
+    ];
+  });
 }
 
 function sources(page: Page, commit: string, deps: Deps): string[] {
