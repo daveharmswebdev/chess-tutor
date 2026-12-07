@@ -68,6 +68,16 @@ describe("validateReturn", () => {
     expect(validateReturn({ ...ok(), extra: 1 }, "core-agent", ownership).join()).toMatch(/extra/);
   });
 
+  it("asks a changed wiki page for its sources (#128)", () => {
+    const r = (files: string[], extra: object = {}) => ({ ...ok(), agent: "wiki-agent", files_changed: files, ...extra });
+    const page = "docs/wiki/bot-strength.md";
+    const pages = [{ path: page, sources: ["requirement:FR-3"] }];
+    expect(validateReturn(r([page]), "wiki-agent", ownership).join()).toMatch(/wiki_pages: 'docs\/wiki\/bot-strength.md' changed/);
+    expect(validateReturn(r([page, "docs/wiki/index.md"], { wiki_pages: pages }), "wiki-agent", ownership)).toEqual([]);
+    expect(validateReturn(r([page], { wiki_pages: [{ path: page, sources: [] }] }), "wiki-agent", ownership).length).toBeGreaterThan(0);
+    expect(validateReturn(r(["docs/wiki/README.md", "packages/wiki/src/cli.ts"]), "wiki-agent", ownership)).toEqual([]);
+  });
+
   it("rejects a read-only agent that changed files", () => {
     const r = { ...ok(), agent: "reviewer", head_sha: null };
     expect(validateReturn(r, "reviewer", ownership).join()).toMatch(/read-only agent must not change files/);

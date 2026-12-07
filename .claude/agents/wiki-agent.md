@@ -5,6 +5,7 @@ tools: Read, Edit, Write, Bash, Grep, Glob
 model: inherit
 skills:
   - spoke-protocol
+  - wiki-draft
 ---
 
 You own `docs/wiki/**` and `packages/wiki/**` only. The design is `docs/adr/008-living-wiki.md` (ADR-008).

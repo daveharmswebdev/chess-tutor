@@ -102,9 +102,28 @@ Dependencies are GitHub "blocked by" links, so a card shows why it hasn't starte
 | `/triage` | Files gaps and findings as readable issues: deduped, clustered, on the board, with blocked-by links |
 | `/delegate` | One issue, one spoke: claim, brief, launch, verify |
 | `/ship` | A PR written for the user, CI green, squash merge, board to Done, worktree cleanup |
+| `/wiki [from-sha] [IDs]` | The wiki review: pages the merged work affected, drafted, shown, and agreed, amended or denied by the owner |
 
 Scripts: `.claude/scripts/board.ts` (set Status, Kind and Priority; P0/P1 need the user's
 approval) and `.claude/scripts/ready.ts` (which issues are unblocked and unclaimed).
+
+## The wiki review (ADR-008, #128)
+
+`/cycle` ends with `/wiki`, once the work has merged. It covers only pages that work affected;
+with none, it says so in one line and asks nothing.
+
+1. **Code finds the pages** (`pnpm wiki:affected`): a source changed, a merged issue's
+   `Implements:` line names the promise, or a promise has no page yet. Requirements the glossary
+   excludes get no page.
+2. **wiki-agent drafts them** in a worktree, following its `wiki-draft` skill. Its return lists each
+   page changed and the sources it rests on (`wiki_pages`); the hooks require it.
+3. **The owner sees each page** as the business will read it, with changed sentences marked and their
+   sources (`pnpm wiki:preview`, published as a private artifact).
+4. **The owner decides.** *Agree* records the agreement against the exact wording shown
+   (`pnpm wiki:agree`). *Amend* sends it back for another draft. *Deny* records the reason in
+   `docs/wiki/denied.json` (`pnpm wiki:deny`), so it isn't proposed again until a source changes; if
+   the product broke its promise, `/triage` files a bug.
+5. **Agreed pages merge** as one PR. With no answer, nothing merges.
 
 ## Known limits
 

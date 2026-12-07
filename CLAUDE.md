@@ -29,4 +29,5 @@ TypeScript, pnpm workspace, Node 22 (type stripping, so `.ts` imports carry thei
 ## Layout
 
 - `packages/engine`: UCI client plus the Stockfish engine (WASM by default, native through `STOCKFISH_PATH`). One search at a time per process, queued.
-- Planned: `packages/chess-core`, `packages/explorer`, `packages/tutor`, `apps/server`, `apps/web` (see architecture §2).
+- `packages/chess-core`, `packages/explorer`, `packages/tutor`, `apps/server`, `apps/web`: see architecture §2.
+- `packages/wiki` and `docs/wiki`: the living wiki (ADR-008). `pnpm wiki:check`.
