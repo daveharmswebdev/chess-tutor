@@ -1,78 +1,116 @@
-// The wiki's commands (ADR-008, #127):
-//   pnpm wiki:check                checks every page in docs/wiki; exits 1 and names every problem
-//   pnpm wiki:bundle --out <file>  writes every page at HEAD, with its status, as JSON
-import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+// The wiki's commands (ADR-008, #127, #128). They are described in docs/wiki/README.md.
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { affected } from "./affected.ts";
+import { agree } from "./agree.ts";
 import { checkPage } from "./check.ts";
+import { DENIED, deny, parseDenied } from "./denied.ts";
+import { WIKI, findPages, onDisk, reason, writeOut, type CliEnv } from "./files.ts";
 import { gitRepo, type GitRepo } from "./git.ts";
 import { defaultResolver } from "./issues.ts";
 import { parsePage } from "./page.ts";
+import { preview } from "./preview.ts";
 import { statusOf } from "./status.ts";
-import type { Bundle, BundlePage, IssueResolver } from "./types.ts";
+import type { Bundle, BundlePage } from "./types.ts";
 
-const WIKI = "docs/wiki";
-const NOT_PAGES = new Set([`${WIKI}/README.md`, `${WIKI}/index.md`]);
-const USAGE = "usage: pnpm wiki:check | pnpm wiki:bundle --out <file>";
+export type { CliEnv } from "./files.ts";
 
-export interface CliEnv {
-  /** The top of the repository. */
-  root: string;
-  /** What `--out` is relative to. */
-  cwd: string;
-  issues: IssueResolver;
-  log: (line: string) => void;
-  error: (line: string) => void;
+type Options = Record<string, string>;
+
+interface Command {
+  usage: string;
+  /** Takes the path of a page. */
+  page?: true;
+  required?: string[];
+  optional?: string[];
+  flags?: string[];
+  /** Returns the exit code; throws to fail with a message. `o.page` is the path; a flag that was given is "yes". */
+  run: (env: CliEnv, o: Options) => number | void;
 }
+
+const COMMANDS = new Map<string, Command>([
+  ["check", { usage: "", run: check }],
+  ["bundle", { usage: "--out <file>", required: ["out"], run: (env, o) => bundle(env, resolve(env.cwd, o.out!)) }],
+  [
+    "affected",
+    {
+      usage: "--from <sha> [--promises FR-3,NFR-2] [--items 84,88]",
+      required: ["from"],
+      optional: ["promises", "items"],
+      run: (env, o) => affected(env, { from: o.from!, promises: o.promises ?? "", items: o.items ?? "" }),
+    },
+  ],
+  [
+    "preview",
+    {
+      usage: "<page> --base <sha> --out <file.html> [--repo <https url>]",
+      page: true,
+      required: ["base", "out"],
+      optional: ["repo"],
+      run: (env, o) => preview(env, { page: o.page!, base: o.base!, out: resolve(env.cwd, o.out!), repo: o.repo ?? null }),
+    },
+  ],
+  [
+    "agree",
+    {
+      usage: "<page> --by <name> --at <YYYY-MM-DD> --commit <sha> --wording <8 hex>",
+      page: true,
+      required: ["by", "at", "commit", "wording"],
+      run: (env, o) => agree(env, { page: o.page!, by: o.by!, at: o.at!, commit: o.commit!, wording: o.wording! }),
+    },
+  ],
+  [
+    "deny",
+    {
+      usage: "<page> --by <name> --at <YYYY-MM-DD> --reason <text> [--product]",
+      page: true,
+      required: ["by", "at", "reason"],
+      flags: ["product"],
+      run: (env, o) => deny(env, { page: o.page!, by: o.by!, at: o.at!, reason: o.reason!, product: o.product !== undefined }),
+    },
+  ],
+]);
 
 /** Returns the exit code. */
 export function main(args: string[], env: CliEnv): number {
-  let command: string | undefined;
-  let out: string | undefined;
+  const [name = "", ...rest] = args.filter((a) => a !== "--");
+  const command = COMMANDS.get(name);
+  const options = command && parse(command, rest);
+  if (!options) {
+    const commands = command ? [[name, command] as const] : [...COMMANDS];
+    env.error(`usage: ${commands.map(([n, c]) => `pnpm wiki:${n} ${c.usage}`.trim()).join("\n       ")}`);
+    return 2;
+  }
   try {
-    const parsed = parseArgs({ args: args.filter((a) => a !== "--"), options: { out: { type: "string" } }, allowPositionals: true });
-    if (parsed.positionals.length === 1) command = parsed.positionals[0];
-    out = parsed.values.out;
+    return command.run(env, options) ?? 0;
+  } catch (e) {
+    env.error(reason(e));
+    return 1;
+  }
+}
+
+/** The command's options; null when one is unknown, missing or blank. */
+function parse(command: Command, args: string[]): Options | null {
+  const strings = [...(command.required ?? []), ...(command.optional ?? [])];
+  try {
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: Object.fromEntries([
+        ...strings.map((n) => [n, { type: "string" as const }]),
+        ...(command.flags ?? []).map((n) => [n, { type: "boolean" as const }]),
+      ]),
+    });
+    const options: Options = {};
+    for (const [n, v] of Object.entries(values)) options[n] = v === true ? "yes" : String(v).trim();
+    if (positionals.length !== (command.page ? 1 : 0)) return null;
+    if (positionals[0] !== undefined) options.page = positionals[0];
+    return (command.required ?? []).every((n) => options[n]) ? options : null;
   } catch {
-    // An unknown option: fall through to the usage line.
+    return null;
   }
-  if (command === "check" && out === undefined) return check(env);
-  if (command === "bundle" && out) return bundle(env, resolve(env.cwd, out));
-  env.error(USAGE);
-  return 2;
-}
-
-/**
- * Sorts out everything under docs/wiki (a folder's path ends with "/"): the pages, sorted by slug, and
- * a problem for anything that looks like a page but would be left out.
- */
-function findPages(paths: string[]): { pages: string[]; problems: string[] } {
-  const pages: string[] = [];
-  const problems = new Set<string>();
-  for (const path of [...paths].sort()) {
-    const [name, ...below] = path.slice(WIKI.length + 1).split("/");
-    const folders = below.length ? [name!, ...below.slice(0, -1)] : [];
-    const misnamed = folders.findIndex((f) => f.endsWith(".md"));
-    if (misnamed >= 0) problems.add(`${WIKI}/${folders.slice(0, misnamed + 1).join("/")}: this is a folder, not a page`);
-    else if (!path.endsWith(".md")) continue;
-    else if (folders.length) problems.add(`${path}: pages must be directly in ${WIKI}, not in a subfolder`);
-    else if (!NOT_PAGES.has(path)) pages.push(path);
-  }
-  return { pages, problems: [...problems] };
-}
-
-/** Everything under docs/wiki on disk. */
-function onDisk(root: string): string[] {
-  const dir = join(root, WIKI);
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir, { recursive: true, withFileTypes: true }).map(
-    (e) => relative(root, join(e.parentPath, e.name)).replaceAll(sep, "/") + (e.isDirectory() ? "/" : ""),
-  );
-}
-
-function reason(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }
 
 function checkFile(env: CliEnv, path: string, head: string, repo: GitRepo): string[] {
@@ -86,16 +124,30 @@ function checkFile(env: CliEnv, path: string, head: string, repo: GitRepo): stri
   return r.ok ? checkPage(r.page, head, { repo, issues: env.issues }) : r.problems;
 }
 
+function checkDenied(env: CliEnv): string[] {
+  const file = join(env.root, DENIED);
+  if (!existsSync(file)) return [];
+  try {
+    const r = parseDenied(readFileSync(file, "utf8"));
+    return r.ok ? [] : r.problems;
+  } catch (e) {
+    return [`${DENIED}: can't be read: ${reason(e)}`];
+  }
+}
+
 /** Checks the pages as they are on disk, against sources at HEAD, so a draft can be checked before it is committed. */
 function check(env: CliEnv): number {
   const { pages: paths, problems } = findPages(onDisk(env.root));
+  problems.push(...checkDenied(env));
   if (!paths.length && !problems.length) {
     env.log(`${WIKI} has no pages yet.`);
     return 0;
   }
-  const repo = gitRepo(env.root);
-  const head = repo.head();
-  problems.push(...paths.flatMap((path) => checkFile(env, path, head, repo)));
+  if (paths.length) {
+    const repo = gitRepo(env.root);
+    const head = repo.head();
+    problems.push(...paths.flatMap((path) => checkFile(env, path, head, repo)));
+  }
   for (const p of problems) env.error(p);
   const pages = `${paths.length} page${paths.length === 1 ? "" : "s"}`;
   if (problems.length) {
@@ -130,12 +182,7 @@ function bundle(env: CliEnv, out: string): number {
     return 1;
   }
   const result: Bundle = { schema_version: 1, commit, pages };
-  try {
-    writeFileSync(out, JSON.stringify(result, null, 2) + "\n");
-  } catch (e) {
-    env.error(`can't write ${out}: ${reason(e)}`);
-    return 1;
-  }
+  writeOut(out, JSON.stringify(result, null, 2) + "\n");
   env.log(`Wrote ${pages.length} page${pages.length === 1 ? "" : "s"} at ${commit.slice(0, 7)} to ${out}`);
   return 0;
 }

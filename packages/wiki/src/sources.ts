@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { Page, Source } from "./page.ts";
 import type { Deps } from "./types.ts";
 
-const REQUIREMENTS = "docs/requirements.md";
+export const REQUIREMENTS = "docs/requirements.md";
 const GLOSSARY = "docs/glossary.json";
 
 export function sourceKey(s: Source): string {
@@ -79,23 +79,35 @@ export function fingerprintSource(s: Source, commit: string, deps: Deps): Finger
   return fingerprint === null ? { result: "missing" } : { result: "found", fingerprint, changedOn: null };
 }
 
-function repoFingerprint(s: Extract<Source, { kind: "requirement" | "glossary" | "file" }>, commit: string, { repo }: Deps): string | null {
+function repoFingerprint(s: Extract<Source, { kind: "requirement" | "glossary" | "file" }>, commit: string, deps: Deps): string | null {
+  if (s.kind === "file" && s.pointer === undefined) return deps.repo.blobSha(commit, s.path);
+  const text = sourceText(s, commit, deps);
+  return text === null ? null : sha8(text);
+}
+
+/**
+ * The text a source's fingerprint is of: a requirement's wording, or a JSON value. Null when there is
+ * none, and for a whole file or anything outside this repository.
+ */
+export function sourceText(s: Source, commit: string, deps: Deps): string | null {
   switch (s.kind) {
-    case "requirement": {
-      const text = requirementText(repo.readFile(commit, REQUIREMENTS) ?? "", s.id);
-      return text === null ? null : textSha(text);
-    }
-    case "glossary": {
-      const g = parseJson(repo.readFile(commit, GLOSSARY)) as { requirements?: unknown; events?: unknown } | null | undefined;
-      const find = (list: unknown, field: string): unknown =>
-        Array.isArray(list) ? list.find((e: Record<string, unknown> | null) => e?.[field] === s.id) : undefined;
-      return jsonSha(find(g?.requirements, "id") ?? find(g?.events, "code"));
-    }
+    case "requirement":
+      return requirementText(deps.repo.readFile(commit, REQUIREMENTS) ?? "", s.id);
+    case "glossary":
+      return json(glossaryEntry(s.id, commit, deps));
     case "file":
-      return s.pointer === undefined
-        ? repo.blobSha(commit, s.path)
-        : jsonSha(atPointer(parseJson(repo.readFile(commit, s.path)), s.pointer));
+      return s.pointer === undefined ? null : json(atPointer(parseJson(deps.repo.readFile(commit, s.path)), s.pointer));
+    default:
+      return null;
   }
+}
+
+/** The glossary's entry for a requirement ID or event code. */
+export function glossaryEntry(id: string, commit: string, { repo }: Deps): unknown {
+  const g = parseJson(repo.readFile(commit, GLOSSARY)) as { requirements?: unknown; events?: unknown } | null | undefined;
+  const find = (list: unknown, field: string): unknown =>
+    Array.isArray(list) ? list.find((e: Record<string, unknown> | null) => e?.[field] === id) : undefined;
+  return find(g?.requirements, "id") ?? find(g?.events, "code");
 }
 
 /**
@@ -128,8 +140,8 @@ function sha8(s: string): string {
   return createHash("sha256").update(s).digest("hex").slice(0, 8);
 }
 
-function jsonSha(value: unknown): string | null {
-  return value === undefined ? null : sha8(JSON.stringify(value));
+function json(value: unknown): string | null {
+  return value === undefined ? null : JSON.stringify(value);
 }
 
 function parseJson(text: string | null): unknown {

@@ -22,6 +22,14 @@ Web pages outside this project aren't re-visited yet. A change to one is noticed
 
 The line is worked out each time and never stored in the page. A changed source doesn't block a merge. Changed wording, or an added or dropped source, does: the owner has to agree first.
 
+## The review
+
+At the end of a cycle, code lists the pages the work touched and the wiki agent drafts them. The owner sees each draft as a reader would, with changed sentences highlighted and each source marked unchanged, changed or new. Then they choose:
+
+- **Agree.** The page records who agreed, when, and to which wording and sources.
+- **Amend.** The draft is corrected and shown again.
+- **Deny.** The refusal and its reason are kept in `denied.json`, so the draft isn't proposed again until something it rests on changes. The owner says whether the draft was wrong or the product broke its promise.
+
 ## What a page looks like
 
 A page is a file in this folder, such as `bot-strength.md`. (`README.md` and `index.md` are not pages.) This example is made up:
@@ -105,5 +113,14 @@ Sources:
 
 Commands:
 
-- `pnpm wiki:check` checks the pages in this folder, saved but not necessarily committed, against sources at the latest commit. On a draft, expect "not agreed" or, for an updated page, "wording changed" and problems about what the `affirmed` record covers; fix everything else.
+- `pnpm wiki:check` checks the pages in this folder, saved but not necessarily committed, against sources at the latest commit. On a draft, expect "not agreed" or, for an updated page, "wording changed" and problems about what the `affirmed` record covers; fix everything else. It also checks `denied.json`.
 - `pnpm wiki:bundle --out <file>` writes every page at the latest commit, with its status, for the website. It writes nothing if a page can't be read or GitHub can't be reached for an issue or PR.
+
+Commands for the review. A wrong or missing option prints how to use the command (exit code 2); any other failure says why and writes nothing (exit code 1). The JSON is all there is on standard output.
+
+- `pnpm wiki:affected --from <sha> [--promises FR-3,NFR-2] [--items 84,88]` lists, as JSON, what the merges since `<sha>` touch: pages to `update`, promises to `create` a page for, and what was `skipped`, each with why. `--promises` takes the IDs on the merged issues' Implements lines; `--items`, the merged PRs and closed issues. It reads the latest commit and never asks GitHub.
+- `pnpm wiki:preview <page> --base <sha> --out <file.html> [--repo <https url>]` writes the draft as one HTML file, marked against the page at `<sha>` (usually the head of `main`). `--repo` is the GitHub address, for links to sources. It prints the draft's `wording` fingerprint, whether it's `new`, and any `problems` to fix before the owner can agree.
+- `pnpm wiki:agree <page> --by <name> --at <YYYY-MM-DD> --commit <sha> --wording <8 hex>` writes the `affirmed` record, once the owner has agreed. `--wording` is the one the preview printed: if the page has changed since, it refuses. `--commit` is the head of `main` when they decided; sources are fingerprinted there.
+- `pnpm wiki:deny <page> --by <name> --at <YYYY-MM-DD> --reason <text> [--product]` adds the refusal to `denied.json` and leaves the draft alone. `--product` means the product broke its promise. Commit the file: `wiki:affected` reads the committed one.
+
+A denial stops applying when a source of the denied draft changes, when one of its issues or PRs is in `--items`, when the page has a changed source the denied draft didn't, or when the page is agreed to on a later date. A web page counts as changed when the page on `main` records a different fingerprint from the denied draft.
