@@ -19,7 +19,7 @@
   --error: #b3261e;
   --shadow: rgba(31, 29, 26, 0.18);
   /* The colour dots on the Bot / You rows (#120): the pieces' colours, the same in both themes (the
-     board's pieces don't change with the theme). Each dot has a 1px --border-strong ring. */
+     board's pieces don't change with the theme). Each dot has a 1px --muted ring (#125). */
   --piece-white: #fffdf8;
   --piece-black: #1f1d1a;
 
@@ -59,6 +59,17 @@
 body {
   margin: 0;
   background: var(--bg);
+}
+
+/* Read by screen readers, not shown (#125). Its container is positioned, so it can't widen the page. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Page shell (#117): a slim top bar, then the headline and the two columns, 1200 px at most. */
@@ -269,7 +280,8 @@ body {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  border: 1px solid var(--border-strong);
+  /* At least 3:1 against --bg in both themes (#125). */
+  border: 1px solid var(--muted);
 }
 
 .board-side .side-dot[data-piece-color="w"] {
@@ -280,11 +292,19 @@ body {
   background: var(--piece-black);
 }
 
+/* #125: when the row is too narrow only the captures give way; the other parts keep their size. */
+.board-side .side-name,
+.board-side .rating-pill,
+.board-side .material-lead {
+  flex: none;
+}
+
 .board-side .side-name {
   font-weight: 600;
 }
 
 .board-side .rating-pill {
+  position: relative;
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--surface-2);
@@ -295,14 +315,43 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* #125: every captured piece is a flex item that may shrink below its glyph, so the pieces move closer
+   together when the row is too narrow (whatever the fallback font's width) and are unchanged when
+   it isn't. The last one keeps its width, so it ends inside the area; the clip is a backstop. */
 .board-side .captured {
+  display: flex;
+  min-width: 0;
+  overflow-x: clip;
   font-size: 1.15rem;
   line-height: 1;
   color: var(--muted);
 }
 
-.board-side .captured-group + .captured-group {
+.board-side .captured-group {
+  display: contents;
+}
+
+.board-side .captured-group > span {
+  min-width: 0;
+}
+
+.board-side .captured-group:last-child > span:last-child {
+  flex: none;
+}
+
+.board-side .captured-group + .captured-group > span:first-child {
   margin-left: 0.3em;
+}
+
+/* Smaller pieces first, so that on the narrowest phones they hardly need to overlap. */
+@media (max-width: 374px) {
+  .board-side .captured {
+    font-size: 0.95rem;
+  }
+
+  .board-side .captured-group + .captured-group > span:first-child {
+    margin-left: 0.15em;
+  }
 }
 
 .board-side .material-lead {
