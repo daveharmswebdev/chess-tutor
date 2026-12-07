@@ -29,6 +29,7 @@ const FAILURE_MESSAGES: Record<TutorFailureReason, string> = {
   refusal: "The tutor declined to answer.",
   max_tokens: "The tutor's reply was cut off.",
   rate_limited: "The tutor is rate limited; try again in a moment.",
+  spend_limit: "The Claude API refused the request: a spend limit or billing problem.",
   api_unavailable: "The tutor could not reach the Claude API.",
   auth: "The Claude API key is missing or was rejected; coaching is off for this session.",
 };

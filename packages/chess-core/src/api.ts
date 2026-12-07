@@ -144,6 +144,28 @@ export interface GameView {
    * The server always sends it from #84 on (optional only for older servers; absent means 1400).
    */
   strength?: number;
+  /**
+   * What the tutor has cost (#9: NFR-5), for the spend readout. Null when the server keeps no count
+   * (no usage ledger, or coaching not configured). The server always sends it from #9 on (optional
+   * only for older servers; the web treats absent like null and shows no readout).
+   */
+  spend?: SpendView | null;
+}
+
+/**
+ * What the tutor has cost, in USD rounded to 4 decimals (#9: NFR-4, NFR-5). From the usage ledger,
+ * priced like the budget guard, so it survives a restart. Failed and cancelled asks count.
+ */
+export interface SpendView {
+  /** This game, all of it (also when it spans two months). Null when the ledger could not be read. */
+  gameUsd: number | null;
+  /**
+   * This UTC calendar month, every game (demo games too): the total the monthly pause compares with
+   * the cap. Null when the ledger could not be read.
+   */
+  monthUsd: number | null;
+  /** The monthly cap (config/tutor.json budget.monthlySoftCapUsd). */
+  monthlyCapUsd: number;
 }
 
 /** A closed tutor question, kept on a move (#53, FR-25). Shown in the move list (#54). */
@@ -248,6 +270,13 @@ export type GameEvent =
   /** NFR-8 failure path ended, or the API failed: show `message`, never unvalidated output. */
   | { type: "tutor_failed"; message: string }
   | { type: "tutor_reveal"; reveal: TutorReveal }
+  /**
+   * The tutor's cost changed (#9): sent to a game's subscribers after each of its finished asks,
+   * once that ask's own events are out, including one whose reply was dropped. Not sent when
+   * GameView.spend is null. Changes nothing else on the page, and is never a newer source of game
+   * state for the ordering rule (#23). A reader that does not know it ignores it.
+   */
+  | { type: "spend"; spend: SpendView }
   | { type: "tutor_attempt"; questionId: string; move: MoveView; correct: boolean; cpLoss: number };
 
 export interface ApiError {
@@ -290,7 +319,7 @@ export interface UsageCounts {
   /**
    * Failures by category, zero counts left out. Keys: the tutor failure reasons
    * ("invalid_reply", "unsupported_claim", "tool_rounds_exceeded", "refusal", "max_tokens",
-   * "rate_limited", "api_unavailable", ...) and "bot_failed" (the bot could not choose a move).
+   * "rate_limited", "spend_limit", "api_unavailable", ...) and "bot_failed" (the bot could not choose a move).
    * An ask the server cancelled itself (the player moved on, the question was replaced, the game
    * ended, shutdown) is not an error: it is stored with reason "cancelled", left out of `errors`,
    * and its tokens still count in `claude`.

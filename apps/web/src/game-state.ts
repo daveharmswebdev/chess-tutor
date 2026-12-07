@@ -383,6 +383,8 @@ function tutorEvent(state: GameState, game: GameView, event: TutorEvent): GameSt
       if (!t.question || t.question.id !== questionId) return base;
       return { ...base, tutor: { ...t, open: false, notice: null } };
     }
+    case "spend":
+      return state; // shown by the spend readout (#9)
   }
 }
 

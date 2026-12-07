@@ -53,6 +53,7 @@ export type TutorFailureReason =
   | "refusal"
   | "max_tokens"
   | "rate_limited"
+  | "spend_limit" // Anthropic refused the call over money: a Console or tier spend limit, or billing (#9, NFR-9)
   | "api_unavailable" // network, 5xx, overloaded
   | "auth"; // missing or rejected API key: coaching off for the session (NFR-9)
 
