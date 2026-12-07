@@ -1,6 +1,6 @@
 ---
 name: cycle
-description: One full coordinator cycle with the user's standing answers already given — orient, file untracked gaps through /triage without asking, then work the READY issues in parallel (one spoke worktree each) through /delegate and /ship. Can repeat for N rounds or until the work runs out. Use when the user says "cycle", "the usual", or "keep going".
+description: One full coordinator cycle with the user's standing answers already given — orient, file untracked gaps through /triage without asking, then work the READY issues in parallel (one spoke worktree each) through /delegate and /land. Can repeat for N rounds or until the work runs out. Use when the user says "cycle", "the usual", or "keep going".
 argument-hint: "[#issue ...] [max-parallel, default 2] [rounds: a number or 'all', default 1]"
 ---
 
@@ -89,7 +89,7 @@ An Epic isn't a pick. Nothing ready is a valid answer: say why each candidate wa
    picks and their files. Launch all the implementation spokes in **one message**, each
    with `isolation: "worktree"`.
 3. As each returns, carry it on its own: the hook verdict, then the coordinator's
-   verification (`/delegate` step 6), the reviewer, then the next round or `/ship`. One
+   verification (`/delegate` step 6), the reviewer, then the next round or `/land`. One
    pick failing doesn't hold the others: park it with a comment on its issue, set it to
    `Todo` or `Needs you`, and keep going. **At most 3 rounds per pick**, then park it.
 4. Ship one at a time. After each merge, rebase the next pick's branch onto `main`

@@ -93,7 +93,7 @@ The hooks have already checked the shape, and `post-agent` tells you the verdict
   another agent's worktree, so the brief says to read with `git diff` / `git show <sha>:<path>`.
 - Round 2 on the same branch: render a fresh brief (`round + 1`, `base_sha` = the spoke's
   last commit) and send it with SendMessage to the same spoke, which keeps its worktree.
-- Then `/ship <n>`: PR written for the user, board to In Review, CI green, squash merge,
+- Then `/land <n>`: PR written for the user, board to In Review, CI green, squash merge,
   board to Done, worktree cleanup.
 
 ## 7. Record

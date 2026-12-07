@@ -101,7 +101,7 @@ Dependencies are GitHub "blocked by" links, so a card shows why it hasn't starte
 | `/orient` | A read-only snapshot (forked agent): in flight, landed, READY, blocked, untracked gaps |
 | `/triage` | Files gaps and findings as readable issues: deduped, clustered, on the board, with blocked-by links |
 | `/delegate` | One issue, one spoke: claim, brief, launch, verify |
-| `/ship` | A PR written for the user, CI green, squash merge, board to Done, worktree cleanup |
+| `/land` | A PR written for the user, CI green, squash merge, board to Done, worktree cleanup |
 | `/wiki [from-sha] [IDs]` | The wiki review: pages the merged work affected, drafted, shown, and agreed, amended or denied by the owner |
 
 Scripts: `.claude/scripts/board.ts` (set Status, Kind and Priority; P0/P1 need the user's
