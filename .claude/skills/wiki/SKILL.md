@@ -69,7 +69,9 @@ rubber-stamping starts.
   ```bash
   pnpm -s wiki:agree docs/wiki/<slug>.md --by "<owner>" --at <today> --commit <origin/main sha> --wording <the wording shown>
   ```
-  A refusal over wording means the page changed after it was shown: show it again.
+  A refusal over wording means the page changed after it was shown: show it again. The
+  fingerprint doesn't cover sources, so **any** edit after the preview means a new preview
+  and a new answer.
 - **Amend:** send their words to wiki-agent as the next round, then steps 3 and 4 again.
   After three rounds on one page, leave it out and report it under **Needs you**.
 - **Deny:** ask one question: **is the draft wrong, or did the product break its promise?**
@@ -78,7 +80,7 @@ rubber-stamping starts.
   pnpm -s wiki:deny docs/wiki/<slug>.md --by "<owner>" --at <today> --reason "<their words>" [--product]
   git checkout origin/main -- docs/wiki/<slug>.md     # a new page: delete it and its index line
   ```
-  `--product` also goes to `/triage` as a Bug with the broken promise's ID.
+  The denial counts only once it's committed. `--product` also goes to `/triage` as a Bug with the broken promise's ID.
 
 **No answer** (the owner is away): push the branch, list the pages with their links under
 **Needs you**, and stop. Nothing merges.
