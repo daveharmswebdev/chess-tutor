@@ -22,6 +22,20 @@ sections:
     sources:
       - { kind: requirement, id: NFR-14 }
       - { kind: issue, number: 8 }
+affirmed:
+  by: "The owner"
+  at: "2026-12-06"
+  commit: "babf003b2b8ffcb2384d48f0da69099af7c067ec"
+  wording: "1a4e8b54"
+  fingerprints:
+    "requirement:NFR-14": "cd174ff2"
+    "issue:47": "CLOSED"
+    "pr:48": "MERGED"
+    "file:apps/web/test/survival.test.ts": "b4f1b7975c23931c06bfe711a09bb98ab41c9b39"
+    "file:apps/web/e2e/refresh.spec.ts": "0f3b4545bb9cd525ce5a73b6f5ec6a811d3fe40e"
+    "file:apps/server/test/rare-moments.test.ts": "853d7d748adcb91681654146ac1befe3ea563b44"
+    "pr:134": "MERGED"
+    "issue:8": "OPEN"
 ---
 # A game survives a refresh, a restart or an update: kept
 
