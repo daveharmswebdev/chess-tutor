@@ -4,6 +4,8 @@
 // #120 (modern look): a dot in the side's piece colour before the name, and on the bot's row a pill
 // with the game's own strength (GameView.strength via gameStrength, never the picker; none without
 // a game). The row stays one line, no taller than the try pop-up laid over it (min-height 1.6rem).
+// #125: a screen reader gets the pill's number with words (aria-label on a plain span is unreliable),
+// and each captured piece is its own span, so a narrow row can move them closer together.
 import type { Color } from "@chess-tutor/chess-core";
 import { materialFromFen, type CapturablePiece } from "./material.ts";
 
@@ -36,13 +38,16 @@ export function BoardSide({ fen, playerColor, side, strength = null }: BoardSide
       <span className="side-name">{who === "you" ? "You" : "Bot"}</span>
       {who === "bot" && strength !== null && (
         <span className="rating-pill" title={`Bot strength ${strength}`}>
-          {strength}
+          <span aria-hidden="true">{strength}</span>
+          <span className="visually-hidden">{`Bot strength ${strength}`}</span>
         </span>
       )}
       <span className="captured" data-testid={`captured-${who}`} aria-label={`Captured by ${who === "you" ? "you" : "the bot"}`}>
         {mine.captured.map(({ type, count }) => (
           <span key={type} className="captured-group" data-piece={type} data-count={count} title={`${count} ${NAME[type]}${count > 1 ? "s" : ""}`}>
-            {GLYPH[opponent][type].repeat(count)}
+            {Array.from({ length: count }, (_, i) => (
+              <span key={i}>{GLYPH[opponent][type]}</span>
+            ))}
           </span>
         ))}
       </span>

@@ -21,17 +21,28 @@ function advantage(out: string): string | null {
 describe("BoardSide: the modern rows (#120)", () => {
   const row = (side: "top" | "bottom", strength: number | null, playerColor: "w" | "b" = "w") =>
     renderToStaticMarkup(createElement(BoardSide, { fen: START_FEN, playerColor, side, strength }));
-  const pill = (out: string) => out.match(/<span class="rating-pill"[^>]*>([^<]*)<\/span>/)?.[1] ?? null;
+  // The pill's two texts: the number sighted users see, and the words a screen reader reads (#125).
+  const pill = (out: string) => {
+    const m = out.match(
+      /<span class="rating-pill"[^>]*><span aria-hidden="true">([^<]*)<\/span><span class="visually-hidden">([^<]*)<\/span><\/span>/,
+    );
+    return m ? { seen: m[1], read: m[2] } : null;
+  };
 
   it("the bot's row carries the game's own strength in a pill", () => {
-    expect(pill(row("top", 1700))).toBe("1700");
+    expect(pill(row("top", 1700))?.seen).toBe("1700");
     expect(row("top", 1700)).toContain('title="Bot strength 1700"');
   });
 
+  it("a screen reader reads the pill as 'Bot strength N' (#125)", () => {
+    expect(pill(row("top", 1700))?.read).toBe("Bot strength 1700");
+    expect(pill(row("top", 1400))?.read).toBe("Bot strength 1400");
+  });
+
   it("no pill without a game, and never on the player's row", () => {
-    expect(pill(row("top", null))).toBeNull();
-    expect(pill(html(START_FEN, "w", "top"))).toBeNull();
-    expect(pill(row("bottom", 1700))).toBeNull();
+    expect(row("top", null)).not.toContain("rating-pill");
+    expect(html(START_FEN, "w", "top")).not.toContain("rating-pill");
+    expect(row("bottom", 1700)).not.toContain("rating-pill");
   });
 
   it("a colour dot shows each side's pieces", () => {
@@ -74,8 +85,8 @@ describe("BoardSide", () => {
   it("captured pieces sit on the capturing side, as the opponent's glyphs", () => {
     const you = html(WHITE_UP_KNIGHT_FOR_PAWN, "w", "bottom");
     const bot = html(WHITE_UP_KNIGHT_FOR_PAWN, "w", "top");
-    expect(you).toMatch(/data-piece="n"[^>]*data-count="1"[^>]*>♞</);
-    expect(bot).toMatch(/data-piece="p"[^>]*data-count="1"[^>]*>♙</);
+    expect(you).toMatch(/data-piece="n"[^>]*data-count="1"[^>]*><span>♞</);
+    expect(bot).toMatch(/data-piece="p"[^>]*data-count="1"[^>]*><span>♙</);
     expect(you).not.toContain('data-piece="p"');
   });
 
