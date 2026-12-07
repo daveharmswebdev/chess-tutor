@@ -51,6 +51,11 @@ export interface BundlePage {
   changed: Changed[];
   freshness: string;
   affirmed: NonNullable<Page["meta"]["affirmed"]> | null;
+  /**
+   * The sources behind each section: section id (as in the body's `<!-- section: id -->` markers) to
+   * source keys (as in `affirmed.fingerprints`), in the page's order, each key once per section.
+   */
+  sections: Record<string, string[]>;
   /** The page body, without front matter. */
   markdown: string;
 }

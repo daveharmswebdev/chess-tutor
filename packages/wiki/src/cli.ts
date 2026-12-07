@@ -12,6 +12,7 @@ import { gitRepo, type GitRepo } from "./git.ts";
 import { defaultResolver } from "./issues.ts";
 import { parsePage } from "./page.ts";
 import { preview } from "./preview.ts";
+import { sourceKey } from "./sources.ts";
 import { statusOf } from "./status.ts";
 import type { Bundle, BundlePage } from "./types.ts";
 
@@ -174,7 +175,8 @@ function bundle(env: CliEnv, out: string): number {
     const { status, changed, unverified, freshness } = statusOf(r.page, commit, { repo, issues: env.issues });
     problems.push(...unverified.map((key) => `${path}: source ${key} couldn't be verified`));
     const { title, promises, state, affirmed } = meta;
-    pages.push({ slug, path, title, promises, state, status, changed, freshness, affirmed: affirmed ?? null, markdown: body });
+    const sections = Object.fromEntries(Object.entries(meta.sections).map(([id, s]) => [id, [...new Set(s.sources.map(sourceKey))]]));
+    pages.push({ slug, path, title, promises, state, status, changed, freshness, affirmed: affirmed ?? null, sections, markdown: body });
   }
   if (problems.length) {
     for (const p of problems) env.error(p);
