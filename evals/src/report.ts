@@ -45,11 +45,12 @@ export function gateDecision(m: RunMetrics, gate: boolean, skipped = 0): { exitC
 }
 
 /**
- * Failure reasons that mean the ask never got a reply from the model (#90): the API was down or
- * out of quota, rate limited, refused the key, or the ask threw. Every other reason (invalid_reply,
- * unsupported_claim, tool_rounds_exceeded, refusal, max_tokens) came from a real reply.
+ * Failure reasons that mean the ask never got a reply from the model (#90): the API was down,
+ * rate limited, refused the call over money (spend_limit, #9) or refused the key, or the ask threw.
+ * Every other reason (invalid_reply, unsupported_claim, tool_rounds_exceeded, refusal, max_tokens)
+ * came from a real reply.
  */
-export const NOT_REACHED_REASONS: ReadonlySet<string> = new Set(["api_unavailable", "rate_limited", "auth", "threw"]);
+export const NOT_REACHED_REASONS: ReadonlySet<string> = new Set(["api_unavailable", "rate_limited", "spend_limit", "auth", "threw"]);
 
 /**
  * The warning for a run where no case reached Claude (every asked case failed with a

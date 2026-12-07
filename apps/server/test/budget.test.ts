@@ -153,6 +153,7 @@ const ledgerOf = (store: SqliteGameStore): UsageLedger => ({
   recordUsage: (e) => store.recordUsage(e),
   usageBetween: (a, b) => store.usageBetween(a, b),
   gamesStartedBetween: (a, b) => store.gamesStartedBetween(a, b),
+  usageForGame: (id) => store.usageForGame(id),
 });
 
 async function post(s: Server, url: string, body?: unknown) {
@@ -245,7 +246,9 @@ describe("the cap (NFR-4)", () => {
   }
 
   it("many small rows that add up to the cap reach it (no floating-point shortfall)", async () => {
-    seed(...Array.from({ length: 250 }, () => spendRow(0.1)));
+    // 125 x 0.20 sums to just under 25 in floating point.
+    expect(Array.from({ length: 125 }, () => 0.2).reduce((a, b) => a + b, 0)).toBeLessThan(25);
+    seed(...Array.from({ length: 125 }, () => spendRow(0.2)));
     const s = boot();
     expect((await newGame(s)).game.tutor).toMatchObject(PAUSED);
   });
@@ -344,9 +347,44 @@ describe("reaching the cap", () => {
     expect(ask.signal?.aborted).toBe(true);
     ask.resolve(costing(25));
     await settle();
-    expect(events.events.at(-1)).toMatchObject({ type: "state", game: { tutor: PAUSED } });
+    expect(events.events.slice(-2)).toMatchObject([
+      { type: "state", game: { tutor: PAUSED } },
+      { type: "spend", spend: { gameUsd: 25, monthUsd: 25 } },
+    ]);
     expect(events.events.some((e) => e.type === "tutor_reply")).toBe(false);
   });
+
+  it("an ask the server cancelled still counts", async () => {
+    const s = boot();
+    const { id, events } = await newGame(s);
+    await hint(s, id);
+    const ask = await s.tutor.ask(0);
+    await play(s, id, "e2e4");
+    expect(ask.signal?.aborted).toBe(true);
+    const n = events.events.length;
+    ask.resolve(costing(25, failOutcome("api_unavailable"))); // how the session answers an abort
+    await settle();
+    expect(s.store.usageForGame(id)).toMatchObject([{ ok: false, reason: "cancelled" }]);
+    expect(events.events.slice(n)).toMatchObject([
+      { type: "state", game: { tutor: PAUSED } },
+      { type: "spend", spend: { gameUsd: 25, monthUsd: 25, monthlyCapUsd: 25 } },
+    ]);
+  });
+
+  for (const usd of [1, 25]) {
+    it(`an ask of $${usd} that ends after close() sends nothing`, async () => {
+      const s = boot();
+      const { id, events } = await newGame(s);
+      await hint(s, id);
+      const ask = await s.tutor.ask(0);
+      s.games.close();
+      const n = events.events.length;
+      ask.resolve(costing(usd));
+      await settle();
+      expect(s.store.usageForGame(id)).toHaveLength(1);
+      expect(events.events.slice(n)).toEqual([]);
+    });
+  }
 
   it("a detection already running when the cap is reached asks nothing", async () => {
     const s = boot();
@@ -412,6 +450,28 @@ describe("an open question while paused", () => {
   });
 });
 
+describe("an open question's best move", () => {
+  it("is still looked up after a restart while paused", async () => {
+    const a = boot({ prefix: "a" });
+    const { id, events } = await newGame(a);
+    a.analyzer.hold();
+    await hint(a, id);
+    (await a.tutor.ask(0)).resolve(costing(25));
+    await events.next("tutor_reply");
+    await settle();
+    const saved = JSON.parse(a.store.get(id)!.state!) as { tutor: { question: object } };
+    expect(saved.tutor.question).toHaveProperty("view");
+    expect(saved.tutor.question).not.toHaveProperty("bestMove");
+    await a.close();
+
+    const b = boot({ prefix: "b" });
+    b.analyzer.set(START, 0, "d2d4");
+    expect(b.games.view(id)!.tutor).toMatchObject({ ...PAUSED, question: { kind: "hint" } });
+    await b.games.idle(id);
+    expect(b.games.resign(id).notes).toMatchObject([{ bestMove: { uci: "d2d4" } }]);
+  });
+});
+
 describe("the month", () => {
   it("coaching comes back when the next month starts, with no restart, and can pause again (December to January)", async () => {
     seed(spendRow(25));
@@ -438,7 +498,73 @@ describe("the month", () => {
     clock = new Date("2026-12-01T00:00:01.000Z");
     ask.resolve(costing(2));
     await events.next("tutor_reply");
-    expect(s.games.view(id)!.tutor).toMatchObject(ON);
+    await settle();
+    // Nothing counted in November (which it would have brought to 26): no pause, not even for a moment.
+    expect(s.games.view(id)).toMatchObject({ tutor: ON, spend: { gameUsd: 2, monthUsd: 2 } });
+    expect(s.logs.filter((l) => l["capUsd"] !== undefined)).toEqual([]);
+    expect(events.events.filter((e) => e.type === "state")).toEqual([]);
+    // And it counts in December: 2 + 23 is the cap.
+    await hint(s, id);
+    (await s.tutor.ask(1)).resolve(costing(23));
+    await settle();
+    expect(s.games.view(id)!.tutor.reason).toBe(REASON.replace("1 December", "1 January"));
+  });
+
+  /** A ledger whose month reads fail while `fail.reads` is true. */
+  const monthReads = (fail: { reads: boolean }, over: Partial<UsageLedger> = {}) => (store: SqliteGameStore): UsageLedger => ({
+    ...ledgerOf(store),
+    usageBetween(a, b) {
+      if (fail.reads) throw new Error("disk trouble");
+      return store.usageBetween(a, b);
+    },
+    ...over,
+  });
+
+  it("a new month that cannot be read starts from nothing, not from the old month's total", async () => {
+    seed(spendRow(25));
+    const fail = { reads: false };
+    const s = boot({ ledger: monthReads(fail) });
+    const { id } = await newGame(s);
+    expect(s.games.view(id)!.tutor).toMatchObject(PAUSED);
+    fail.reads = true;
+    clock = new Date("2026-12-01T00:00:00.000Z");
+    expect(s.games.view(id)).toMatchObject({ tutor: ON, spend: { monthUsd: null, gameUsd: 0 } });
+  });
+
+  it("spend whose write failed, and the warning about a failed read, belong to their own month", async () => {
+    const fail = { reads: true };
+    const s = boot({
+      ledger: monthReads(fail, {
+        recordUsage() {
+          throw new Error("disk full");
+        },
+      }),
+    });
+    const warnings = () => s.logs.filter((l) => String(l["msg"]).startsWith("budget: could not read this month")).length;
+    const { id } = await newGame(s);
+    await hint(s, id);
+    (await s.tutor.ask(0)).resolve(costing(20));
+    await settle();
+    expect(warnings()).toBe(1);
+    clock = new Date("2026-12-01T00:00:00.000Z");
+    s.games.view(id);
+    expect(warnings()).toBe(2);
+    fail.reads = false;
+    expect(s.games.view(id)!.spend).toEqual({ gameUsd: 20, monthUsd: 0, monthlyCapUsd: 25 });
+  });
+
+  it("a failed read last month does not make this month's first good read a late discovery", async () => {
+    seed(spendRow(25, { at: "2026-12-01T00:00:00.000Z" }));
+    const fail = { reads: true };
+    const s = boot({ ledger: monthReads(fail) });
+    const { id, events } = await newGame(s);
+    fail.reads = false;
+    clock = new Date("2026-12-01T00:00:01.000Z");
+    const n = events.events.length;
+    expect(s.games.view(id)!.tutor.available).toBe(false);
+    await settle();
+    expect(events.events.slice(n)).toEqual([]);
+    expect(s.logs.filter((l) => l["capUsd"] !== undefined)).toEqual([]);
   });
 
   it("the month is read from the ledger once, not for every view", async () => {
@@ -543,6 +669,39 @@ describe("ledger and price trouble", () => {
     expect(s.logs.filter((l) => l["capUsd"] !== undefined)).toHaveLength(1);
   });
 
+  it("a late discovery is announced after the change that made it, never in its middle", async () => {
+    seed(spendRow(25));
+    const fail = { reads: true };
+    const s = boot({ ledger: flaky(fail) });
+    const { id, events } = await newGame(s);
+    s.bot.hold();
+    fail.reads = false;
+    const n = events.events.length;
+    s.games.play(id, "e2e4"); // directly: the route's own view would read the month first
+    await settle();
+    expect(events.events.slice(n)).toMatchObject([
+      { type: "state", game: { botThinking: true, tutor: PAUSED } },
+      { type: "state", game: { botThinking: true, tutor: PAUSED } },
+    ]);
+    s.bot.release();
+    await s.games.idle(id);
+  });
+
+  for (const tokens of [NaN, Infinity]) {
+    it(`a row of ${tokens} tokens counts as nothing and leaves the guard working`, async () => {
+      const s = boot();
+      const { id } = await newGame(s);
+      await hint(s, id);
+      (await s.tutor.ask(0)).resolve({ ...okOutcome(), usage: { ...NO_USAGE, inputTokens: tokens } });
+      await settle();
+      expect(s.games.view(id)).toMatchObject({ tutor: ON, spend: { gameUsd: 0, monthUsd: 0 } });
+      await hint(s, id);
+      (await s.tutor.ask(1)).resolve(costing(25));
+      await settle();
+      expect(s.games.view(id)!.tutor).toMatchObject(PAUSED);
+    });
+  }
+
   it("a failing read never stops a saved game resuming at startup", async () => {
     const a = boot({ prefix: "a" });
     const { id } = await newGame(a);
@@ -616,7 +775,9 @@ describe("ledger and price trouble", () => {
       fail.reads = false;
       expect(s.games.view(id)!.tutor).toMatchObject(PAUSED);
       await settle();
-      expect(events.events.at(-1)).toMatchObject({ type: "state", game: { tutor: PAUSED } });
+      // Known as the ask ends: state, then spend. Known only later: the state comes by itself.
+      expect(events.events.slice(-2).map((e) => e.type)).toEqual(reads ? ["spend", "state"] : ["state", "spend"]);
+      expect(events.events.filter((e) => e.type === "state").at(-1)).toMatchObject({ game: { tutor: PAUSED } });
     });
   }
 });
@@ -694,4 +855,269 @@ describe("loadMonthlyCapUsd", () => {
       expect(() => loadMonthlyCapUsd(path)).toThrow(/budget\.monthlySoftCapUsd/);
     });
   }
+});
+
+describe("the spend readout (NFR-5)", () => {
+  const spend = (gameUsd: number | null, monthUsd: number | null) => ({ gameUsd, monthUsd, monthlyCapUsd: 25 });
+  const types = (c: { events: GameEvent[] }) => c.events.map((e) => e.type);
+  /** One Hint of `usd`, finished. */
+  async function ask(s: Server, id: string, usd: number, outcome?: TutorOutcome) {
+    const n = s.tutor.asks.length;
+    expect((await hint(s, id)).status).toBe(202);
+    (await s.tutor.ask(n)).resolve(costing(usd, outcome));
+    await settle();
+  }
+
+  /** A ledger whose reads (both) fail while `fail.reads`, and whose writes do while `fail.writes`. */
+  function failing(fail: { reads: boolean; writes?: boolean }) {
+    return (store: SqliteGameStore): UsageLedger => ({
+      ...ledgerOf(store),
+      recordUsage(e) {
+        if (fail.writes) throw new Error("disk full");
+        store.recordUsage(e);
+      },
+      usageBetween(a, b) {
+        if (fail.reads) throw new Error("disk trouble");
+        return store.usageBetween(a, b);
+      },
+      usageForGame(id) {
+        if (fail.reads) throw new Error("disk trouble");
+        return store.usageForGame(id);
+      },
+    });
+  }
+
+  it("is in every view: create, GET, move, takeback, resign and state, to 4 decimals", async () => {
+    seed(spendRow(3));
+    const s = boot();
+    const { id, game, events } = await newGame(s);
+    expect(game.spend).toEqual(spend(0, 3));
+    await ask(s, id, 0.123456);
+    const value = spend(0.1235, 3.1235);
+    expect(s.games.snapshot(id)).toMatchObject([{ type: "state", game: { spend: value } }]);
+    expect((await s.app.inject({ method: "GET", url: `/api/games/${id}` })).json()).toMatchObject({ spend: value });
+    expect((await post(s, `/api/games/${id}/moves`, { uci: "e2e4" })).body["spend"]).toEqual(value);
+    await s.games.idle(id);
+    expect((await post(s, `/api/games/${id}/takeback`)).body["spend"]).toEqual(value);
+    expect(events.events.filter((e) => e.type === "state").at(-1)).toMatchObject({ game: { spend: value } });
+    expect((await post(s, `/api/games/${id}/resign`)).body["spend"]).toEqual(value);
+  });
+
+  it("is rounded only on the way out", async () => {
+    const s = boot();
+    const { id } = await newGame(s);
+    for (let i = 0; i < 4; i++) await ask(s, id, 0.00004);
+    expect(s.games.view(id)!.spend).toEqual(spend(0.0002, 0.0002));
+  });
+
+  it("a total that only rounds to the cap does not pause", async () => {
+    seed(spendRow(24.99996));
+    expect((await newGame(boot())).game).toMatchObject({ tutor: ON, spend: spend(0, 25) });
+  });
+
+  it("is null without a guard, and no event is sent", async () => {
+    expect((await newGame(boot({ noKey: true }))).game.spend).toBeNull();
+
+    const store = createSqliteGameStore(":memory:");
+    const budget = { capUsd: 25, pricing: PRICING };
+    for (const part of [{ ledger: store }, { budget }]) {
+      const tutor = createFakeTutor();
+      tutor.auto = () => costing(1);
+      const games = createGameManager({ bot: createFakeBot(), store, ...part, coaching: { analyzer: createFakeAnalyzer(), tutor, model: MODEL } });
+      const game = games.create("w");
+      expect(game.spend).toBeNull();
+      const events = eventCollector();
+      games.subscribe(game.id, events.push);
+      games.hint(game.id);
+      await events.next("tutor_reply");
+      await settle();
+      expect(types(events)).not.toContain("spend");
+      games.close();
+    }
+    store.close();
+  });
+
+  it("the event follows a reply, and a failure; only that game hears it", async () => {
+    const s = boot();
+    const a = await newGame(s);
+    const b = await newGame(s, "demo");
+    await ask(s, a.id, 1);
+    expect(types(a.events).slice(-2)).toEqual(["tutor_reply", "spend"]);
+    expect(a.events.events.at(-1)).toEqual({ type: "spend", spend: spend(1, 1) });
+    await ask(s, a.id, 2, failOutcome("rate_limited"));
+    expect(types(a.events).slice(-2)).toEqual(["tutor_failed", "spend"]);
+    expect(a.events.events.at(-1)).toEqual({ type: "spend", spend: spend(3, 3) });
+    expect(types(b.events)).not.toContain("spend");
+  });
+
+  it("after the ask that reaches the cap: reply, state, spend", async () => {
+    const s = boot();
+    const { id, events } = await newGame(s);
+    await ask(s, id, 25);
+    expect(types(events).slice(-3)).toEqual(["tutor_reply", "state", "spend"]);
+    expect(events.events.at(-2)).toMatchObject({ game: { tutor: PAUSED, spend: spend(25, 25) } });
+    expect(events.events.at(-1)).toEqual({ type: "spend", spend: spend(25, 25) });
+  });
+
+  it("after a pause found out late, as the ask ends: reply, state, spend", async () => {
+    seed(spendRow(25));
+    const fail = { reads: true };
+    const s = boot({ ledger: failing(fail) });
+    const { id, events } = await newGame(s);
+    await hint(s, id);
+    const running = await s.tutor.ask(0);
+    fail.reads = false;
+    running.resolve(costing(1));
+    await settle();
+    expect(types(events).slice(-3)).toEqual(["tutor_reply", "state", "spend"]);
+    expect(events.events.at(-1)).toEqual({ type: "spend", spend: spend(1, 26) });
+  });
+
+  it("after a rejected key: failed, state, spend; and the views go on showing it", async () => {
+    const s = boot();
+    const { id, events } = await newGame(s);
+    await ask(s, id, 1, failOutcome("auth"));
+    expect(types(events).slice(-3)).toEqual(["tutor_failed", "state", "spend"]);
+    expect(s.games.view(id)).toMatchObject({ tutor: { reason: AUTH_REASON }, spend: spend(1, 1) });
+  });
+
+  it("the event is sent for a dropped reply, and in a game that has ended", async () => {
+    const s = boot();
+    const { id, events } = await newGame(s);
+    await hint(s, id);
+    await play(s, id, "e2e4");
+    let n = events.events.length;
+    (await s.tutor.ask(0)).resolve(costing(1));
+    await settle();
+    expect(events.events.slice(n)).toEqual([{ type: "spend", spend: spend(1, 1) }]);
+
+    await hint(s, id);
+    const last = await s.tutor.ask(1);
+    await post(s, `/api/games/${id}/resign`);
+    n = events.events.length;
+    last.resolve(costing(2, failOutcome("api_unavailable")));
+    await settle();
+    expect(events.events.slice(n)).toEqual([{ type: "spend", spend: spend(3, 3) }]);
+  });
+
+  it("the event is not sent for a bot failure", async () => {
+    const s = boot();
+    const { id, events } = await newGame(s);
+    s.bot.failNext("no move");
+    await play(s, id, "e2e4");
+    await settle();
+    expect(types(events)).toContain("error");
+    expect(types(events)).not.toContain("spend");
+    expect(s.games.view(id)!.spend).toEqual(spend(0, 0));
+  });
+
+  it("is the game's own spend, and the month's over every game (a demo game too)", async () => {
+    const s = boot();
+    const a = await newGame(s);
+    const b = await newGame(s, "demo");
+    await ask(s, a.id, 1);
+    await ask(s, b.id, 2);
+    const c = await newGame(s); // abandons a
+    await ask(s, c.id, 4);
+    expect(s.games.view(a.id)!.spend).toEqual(spend(1, 7));
+    expect(s.games.view(b.id)!.spend).toEqual(spend(2, 7));
+    expect(s.games.view(c.id)!.spend).toEqual(spend(4, 7));
+  });
+
+  it("survives a restart, for a game in progress and an ended one; a game can span months", async () => {
+    const a = boot({ prefix: "a" });
+    const first = await newGame(a);
+    await ask(a, first.id, 1);
+    const second = await newGame(a);
+    await ask(a, second.id, 2);
+    clock = new Date("2026-12-01T00:00:00.000Z");
+    expect(a.games.view(second.id)!.spend).toEqual(spend(2, 0));
+    await ask(a, second.id, 4);
+    expect(second.events.events.at(-1)).toEqual({ type: "spend", spend: spend(6, 4) });
+    await a.close();
+
+    const b = boot({ prefix: "b" });
+    expect(b.games.view(second.id)!.spend).toEqual(spend(6, 4));
+    expect(b.games.view(first.id)!.spend).toEqual(spend(1, 4));
+    await ask(b, second.id, 8);
+    expect(b.games.view(second.id)!.spend).toEqual(spend(14, 12));
+  });
+
+  it("a game is read from the ledger once, not for every view or event", async () => {
+    const reads: string[] = [];
+    const s = boot({
+      ledger: (store) => ({
+        ...ledgerOf(store),
+        usageForGame(id) {
+          reads.push(id);
+          return store.usageForGame(id);
+        },
+      }),
+    });
+    const { id } = await newGame(s);
+    await play(s, id, "e2e4");
+    await ask(s, id, 1);
+    s.games.view(id);
+    clock = new Date("2026-12-01T00:00:00.000Z");
+    expect(s.games.view(id)!.spend).toEqual(spend(1, 0));
+    expect(reads).toEqual([id]);
+  });
+
+  for (const writes of [false, true]) {
+    it(`reads that fail give null, then recover${writes ? "; rows whose write failed count too" : ""}`, async () => {
+      seed(spendRow(3));
+      const fail = { reads: true, writes };
+      const s = boot({ ledger: failing(fail) });
+      const { id, game, events } = await newGame(s);
+      expect(game.spend).toEqual(spend(null, null));
+      expect((await play(s, id, "e2e4")).moves).toHaveLength(2);
+      await ask(s, id, 1);
+      expect(events.events.at(-1)).toEqual({ type: "spend", spend: spend(null, null) });
+      expect(s.logs.filter((l) => String(l["msg"]).startsWith("budget: could not read this game"))).toHaveLength(1);
+      fail.reads = false;
+      expect(s.games.view(id)!.spend).toEqual(spend(1, 4));
+      await ask(s, id, 2);
+      expect(s.games.view(id)!.spend).toEqual(spend(3, 6));
+    });
+  }
+
+  it("the reads recover just as an ask is recorded: its row counts once", async () => {
+    const fail = { reads: true };
+    const s = boot({ ledger: failing(fail) });
+    const { id, events } = await newGame(s);
+    await hint(s, id);
+    const running = await s.tutor.ask(0);
+    fail.reads = false;
+    running.resolve(costing(1));
+    await settle();
+    expect(events.events.at(-1)).toEqual({ type: "spend", spend: spend(1, 1) });
+  });
+
+  it("a ledger with no per-game read: gameUsd is null, the month still counts", async () => {
+    const s = boot({
+      ledger: (store) => {
+        const { usageForGame: _none, ...three } = ledgerOf(store);
+        return three;
+      },
+    });
+    const { id, events } = await newGame(s);
+    await ask(s, id, 1);
+    expect(events.events.at(-1)).toEqual({ type: "spend", spend: spend(null, 1) });
+  });
+});
+
+describe("spend_limit: Anthropic refused over money (NFR-9)", () => {
+  it("says so in code-written text, and the next Hint still asks", async () => {
+    const s = boot();
+    const { id, events } = await newGame(s);
+    await hint(s, id);
+    (await s.tutor.ask(0)).resolve(failOutcome("spend_limit"));
+    expect(await events.next("tutor_failed")).toEqual({
+      type: "tutor_failed",
+      message: "The tutor has reached its spending limit, so it can't answer right now. You can keep playing.",
+    });
+    expect(s.games.view(id)!.tutor).toMatchObject(ON);
+    expect((await hint(s, id)).status).toBe(202);
+    expect(s.tutor.asks).toHaveLength(2);
+  });
 });

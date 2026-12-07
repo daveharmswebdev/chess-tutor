@@ -99,6 +99,17 @@ describe("a run where no case reached Claude (#90)", () => {
     expect(report.startsWith(d.lines[0]!)).toBe(true);
   });
 
+  it("every case spend_limit (#9): exit 1 with and without --gate, names the reason", async () => {
+    const { summary, report } = await run(["spend_limit", "spend_limit", "spend_limit"]);
+    const d = exitDecision(summary, false);
+    expect(d.exitCode).toBe(1);
+    expect(d.lines).toEqual([expect.stringMatching(/No case reached Claude.*spend_limit \(3 of 3 cases\)/)]);
+    expect(report.startsWith(d.lines[0]!)).toBe(true);
+    const gated = exitDecision(summary, true);
+    expect(gated.exitCode).toBe(1);
+    expect(gated.lines[0]).toBe(d.lines[0]);
+  });
+
   it("zero cases started (all stopped by the budget): exit 1", async () => {
     const { summary, report } = await run(["ok", "ok"], { maxUsd: 0 });
     expect(summary.metrics.cases).toBe(0);

@@ -139,7 +139,8 @@ export interface GameManagerOptions {
   ledger?: UsageLedger;
   /**
    * The monthly budget guard (#9, NFR-4): with a ledger, coaching is paused while this UTC month's
-   * spend in it is at or over the cap. Without this or without a ledger there is no guard.
+   * spend in it is at or over the cap. Without this or without a ledger there is no guard, and
+   * GameView.spend is null.
    */
   budget?: BudgetSettings;
   /**
@@ -556,6 +557,9 @@ function movesFromPgn(pgn: string, playerColor: Color): { uci: string; by: "play
  * question still works: "Show me", grading and notes make no Claude call. The pause is computed
  * at each check, so it ends with the month. The ask that reaches the cap, and any other already
  * running, finishes as usual; after its events every playing game gets one "state" showing the pause.
+ *
+ * Spend readout (#9, NFR-5): GameView.spend comes from the budget guard's totals. After each finished
+ * ask, shown or dropped, its game gets a "spend" event, last of all.
  */
 export function createGameManager(opts: GameManagerOptions): GameManager {
   const { bot, store, coaching } = opts;
@@ -608,6 +612,8 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
   }
 
   function viewOf(g: Game): GameView {
+    // Before the tutor's status: a month read that recovers here is then known to both.
+    const spend = budget?.spend(g.id, now()) ?? null;
     return {
       id: g.id,
       playerColor: g.playerColor,
@@ -620,15 +626,16 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       tutor: tutorStatus(g),
       notes: g.notes.map(copyNote),
       strength: g.strength,
+      spend,
     };
   }
 
   /**
-   * Sends an event to the game's subscribers. Every event but "tutor_progress" announces a
-   * change, so the game is saved first (#47: saved before it is acknowledged).
+   * Sends an event to the game's subscribers. Every event but "tutor_progress" and "spend" announces
+   * a change, so the game is saved first (#47: saved before it is acknowledged).
    */
   function emit(g: Game, event: GameEvent): void {
-    if (event.type !== "tutor_progress") save(g);
+    if (event.type !== "tutor_progress" && event.type !== "spend") save(g);
     for (const listener of [...g.listeners]) {
       try {
         listener(event);
@@ -1446,6 +1453,16 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
     const budgetUsedUp = recordUsage(g, { kind, ok: outcome.ok, reason, ms: outcome.ms, usage: outcome.usage, model: coaching?.model ?? null });
     showOutcome(g, token, kind, attemptFen, outcome, meta);
     if (budgetUsedUp) announcePause(); // after the outcome's own events (#9)
+    announceSpend(g);
+  }
+
+  /** The game's cost has changed (#9). In a microtask, so it follows a pause the guard found out late. */
+  function announceSpend(g: Game): void {
+    if (!budget) return;
+    const spend = budget.spend(g.id, now());
+    queueMicrotask(() => {
+      if (!closed) emit(g, { type: "spend", spend });
+    });
   }
 
   /** The outcome's events: one tutor_reply or tutor_failed, or none when the reply is dropped. */

@@ -74,6 +74,7 @@ describe("POST /api/games", () => {
       tutor: { available: false, reason: expect.stringMatching(/^Coaching is off/), thinking: false, question: null, reveal: null },
       notes: [],
       strength: 1400,
+      spend: null,
     });
     expect(bot.calls).toHaveLength(0);
   });

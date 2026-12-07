@@ -13,7 +13,7 @@
  * with no graded replies is a miss), or when fewer than 90% of the cases (not-started ones
  * included) were graded. Without --gate the exit code does not depend on the metrics.
  * Always (#90): a run where no case reached Claude (every case api_unavailable, rate_limited,
- * auth or threw, or none started) exits 1, with the warning first in report.md and on stderr.
+ * spend_limit, auth or threw, or none started) exits 1, with the warning first in report.md and on stderr.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";

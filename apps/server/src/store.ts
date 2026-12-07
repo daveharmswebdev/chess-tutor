@@ -76,6 +76,8 @@ export interface UsageLedger {
   usageBetween(fromIso: string, toIso: string): UsageEvent[];
   /** Games created with from <= created_at < to, by source. */
   gamesStartedBetween(fromIso: string, toIso: string): Record<GameSource, number>;
+  /** Every row of one game, oldest first (#9: what the game has cost). Without it that is unknown. */
+  usageForGame?(gameId: string): UsageEvent[];
 }
 
 /**
@@ -109,7 +111,7 @@ export function isOpsEventLog(value: unknown): value is OpsEventLog {
   );
 }
 
-export type SqliteGameStore = GameStore & UsageLedger & OpsEventLog;
+export type SqliteGameStore = GameStore & Required<UsageLedger> & OpsEventLog;
 
 /** True when a store also keeps the usage ledger (the SQLite store does). */
 export function isUsageLedger(value: unknown): value is UsageLedger {
@@ -199,6 +201,8 @@ export function createSqliteGameStore(path: string): SqliteGameStore {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const selectUsage = db.prepare("SELECT * FROM usage_events WHERE at >= ? AND at < ? ORDER BY at, id");
+  // No index on game_id: the table is small and each game is read once per process (#9).
+  const selectGameUsage = db.prepare("SELECT * FROM usage_events WHERE game_id = ? ORDER BY at, id");
   const insertOps = db.prepare(`INSERT INTO ops_events (at, code, source, "commit") VALUES (?, ?, ?, ?)`);
   const selectOps = db.prepare("SELECT * FROM ops_events WHERE at >= ? AND at < ? ORDER BY at, id");
   const selectLatestDeploy = db.prepare(`SELECT "commit" FROM ops_events WHERE code = 'deploy.live' ORDER BY id DESC LIMIT 1`);
@@ -237,6 +241,9 @@ export function createSqliteGameStore(path: string): SqliteGameStore {
     },
     usageBetween(fromIso, toIso) {
       return selectUsage.all(fromIso, toIso).map(usageFromRow);
+    },
+    usageForGame(gameId) {
+      return selectGameUsage.all(gameId).map(usageFromRow);
     },
     gamesStartedBetween(fromIso, toIso) {
       const counts: Record<GameSource, number> = { player: 0, demo: 0 };

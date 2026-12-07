@@ -5,10 +5,12 @@
 // from the server (GameView.tutor and tutor_* events); nothing here invents a move.
 // The tutor card (#119): a 'Tutor' label (still the h2) with a 'Key moment' chip while a question is
 // open, the question in a shaded serif box, Show me as the primary button and Hint under it.
+// Last, one quiet line with what the tutor has cost (#9, NFR-5); no aria-live, so it is never announced.
 import type { Arrow } from "react-chessboard";
 import { arrowColor, type BoardTheme } from "./board-theme.ts";
 import type { GameController } from "./controller.ts";
 import { canHint, canReveal, tutorArrows, tutorStatusOf, type GameState } from "./game-state.ts";
+import { spendText } from "./spend.ts";
 
 export type TutorPanelHandlers = Pick<GameController, "hint" | "reveal">;
 
@@ -26,6 +28,9 @@ export function TutorPanel({ state, controller }: { state: GameState; controller
   const status = tutorStatusOf(state);
   const t = state.tutor;
   const reveal = t.question && t.reveal?.questionId === t.question.id ? t.reveal : null;
+  // A Hint refused as coaching pauses: the same sentence is already the panel's reason (NFR-9).
+  const notice = !status.available && t.notice === status.reason ? null : t.notice;
+  const spend = game ? spendText(game.spend) : null;
   const idle = status.available && !status.thinking && !t.question && !t.failed && !t.notice;
 
   return (
@@ -75,9 +80,9 @@ export function TutorPanel({ state, controller }: { state: GameState; controller
           )}
         </div>
       )}
-      {t.notice && (
+      {notice && (
         <p className="muted" data-testid="tutor-notice">
-          {t.notice}
+          {notice}
         </p>
       )}
       {game && (
@@ -97,6 +102,11 @@ export function TutorPanel({ state, controller }: { state: GameState; controller
             Hint
           </button>
         </div>
+      )}
+      {spend && (
+        <p className="muted" data-testid="tutor-spend">
+          {spend}
+        </p>
       )}
     </div>
   );

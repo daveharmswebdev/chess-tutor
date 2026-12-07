@@ -28,6 +28,8 @@
 // Starting a new game (#50: NFR-14): `creating` locks the old game and the new-game controls until
 // that create settles or the player leaves; unlike `busy`, no reconnect, event or late reply clears
 // it. `createFailure` is a failed start's message, kept until the player acts or leaves.
+// Tutor cost (#9: NFR-5): a "spend" event changes only game.spend, and is not a newer source of game
+// state (#23); it only keeps the older figure in a reply to a request sent before it from coming back.
 import type { GameEvent, GameView, MoveView } from "@chess-tutor/chess-core";
 import { fenAfter, sideToMove } from "./chess-rules.ts";
 import type { TutorQuestion, TutorReveal, TutorStatus } from "./tutor-types.ts";
@@ -95,6 +97,8 @@ export interface GameState {
   sseSinceRequest: boolean;
   /** A tutor_* event arrived since the current request started, so the reply's tutor is older. */
   tutorSinceRequest: boolean;
+  /** A "spend" event arrived since the current request started, so the reply's spend is older (#9). */
+  spendSinceRequest: boolean;
   tutor: TutorPanelState;
   /** GET /api/games/:id for a game opened from its address is in flight. */
   loading: boolean;
@@ -171,6 +175,7 @@ export const initialGameState: GameState = {
   selected: null,
   sseSinceRequest: false,
   tutorSinceRequest: false,
+  spendSinceRequest: false,
   tutor: emptyTutorPanel,
   loading: false,
   reconnecting: false,
@@ -289,8 +294,9 @@ function panelAfterRejection(state: GameState): TutorPanelState {
   return syncTutor(base, state.game);
 }
 
-/** A GameView from an HTTP reply; keeps the newer tutor state when a tutor event came first. */
-function applyReplyGame(state: GameState, game: GameView): { game: GameView; tutor: TutorPanelState } {
+/** A GameView from an HTTP reply; keeps the newer tutor state or spend when its event came first. */
+function applyReplyGame(state: GameState, reply: GameView): { game: GameView; tutor: TutorPanelState } {
+  const game = state.spendSinceRequest && state.game ? { ...reply, spend: state.game.spend ?? null } : reply;
   if (state.tutorSinceRequest && state.game) return { game: { ...game, tutor: state.game.tutor }, tutor: state.tutor };
   return { game, tutor: syncTutor(state.tutor, game) };
 }
@@ -383,6 +389,9 @@ function tutorEvent(state: GameState, game: GameView, event: TutorEvent): GameSt
       if (!t.question || t.question.id !== questionId) return base;
       return { ...base, tutor: { ...t, open: false, notice: null } };
     }
+    case "spend":
+      // Not `live`: the cost is no news about the game or the tutor (#9, #23).
+      return { ...state, game: { ...game, spend: event.spend }, spendSinceRequest: true };
   }
 }
 
@@ -396,6 +405,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         createFailure: null,
         sseSinceRequest: false,
         tutorSinceRequest: false,
+        spendSinceRequest: false,
         tutorBeforeMove: null,
       };
 
@@ -425,6 +435,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         unconfirmedMove: null,
         sseSinceRequest: false,
         tutorSinceRequest: false,
+        spendSinceRequest: false,
         // FR-24: whatever the panel showed leaves it with the position (#51).
         tutor: leavePanel(state),
         tutorBeforeMove: state.tutor,
@@ -527,6 +538,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         // A request still in flight is older than this view.
         sseSinceRequest: true,
         tutorSinceRequest: true,
+        spendSinceRequest: true,
       };
     }
 
