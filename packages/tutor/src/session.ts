@@ -46,8 +46,14 @@ export function createTutorSession(deps: TutorDeps, game: TutorGame): TutorSessi
   ];
   let tail: Promise<unknown> = Promise.resolve();
 
-  async function run(request: TutorRequest, progress: (label: string) => void, signal: AbortSignal | undefined, started: number) {
-    const usage: TutorUsage = { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
+  /** `usage` belongs to the caller, so what was billed is still known if this throws (#9, NFR-5). */
+  async function run(
+    request: TutorRequest,
+    progress: (label: string) => void,
+    signal: AbortSignal | undefined,
+    started: number,
+    usage: TutorUsage,
+  ) {
     const done = (o: { ok: true; reply: TutorReply } | { ok: false; reason: TutorFailureReason; detail?: string }): TutorOutcome => {
       const ms = Math.round(performance.now() - started);
       if (o.ok) return { ok: true, reply: o.reply, usage, ms };
@@ -161,9 +167,9 @@ export function createTutorSession(deps: TutorDeps, game: TutorGame): TutorSessi
         }
       };
       progress(FIRST_PROGRESS); // NFR-1: synchronous, before any queueing or API call
+      const usage: TutorUsage = { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
       const result = tail.then(() =>
-        run(request, progress, signal, started).catch((err: unknown): TutorOutcome => {
-          const usage = { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
+        run(request, progress, signal, started, usage).catch((err: unknown): TutorOutcome => {
           return { ok: false, reason: "api_unavailable", message: `${FAILURE_MESSAGES.api_unavailable} (${String(err)})`, usage, ms: Math.round(performance.now() - started) };
         }),
       );

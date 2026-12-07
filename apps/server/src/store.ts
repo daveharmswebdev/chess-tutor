@@ -68,7 +68,7 @@ export interface UsageEvent {
   model: string | null;
 }
 
-/** The stored usage ledger (IR-7): survives restarts; read by /ops/daily-stats and later BudgetGuard (#9). */
+/** The stored usage ledger (IR-7): survives restarts; read by /ops/daily-stats and the budget guard (#9). */
 export interface UsageLedger {
   /** Appends a row; synchronous like save(). */
   recordUsage(event: UsageEvent): void;

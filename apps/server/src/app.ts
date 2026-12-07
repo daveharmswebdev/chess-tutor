@@ -9,7 +9,7 @@ import { createGameManager, GameError, type GameManager } from "./games.ts";
 import type { HealthProbe } from "./health.ts";
 import { isValidStrength, STRENGTH_RANGE_MESSAGE } from "./strength.ts";
 import { checkWebDist, isApiPath } from "./static.ts";
-import { loadPricing } from "./config.ts";
+import { loadMonthlyCapUsd, loadPricing } from "./config.ts";
 import { lichessTokenSet } from "./explorer-env.ts";
 import { runningCommit } from "./health.ts";
 import { opsEventsFromStore, recordDeployLive } from "./ops-events.ts";
@@ -28,7 +28,10 @@ export type { CoachingDeps } from "./coaching.ts";
 export interface ServerDeps {
   bot: SparringBot;
   store: GameStore;
-  /** Key-moment detection and the tutor (#7). Without it, GameView.tutor reports coaching off. */
+  /**
+   * Key-moment detection and the tutor (#7). Without it, GameView.tutor reports coaching off. With
+   * it, GameView.tutor still reports coaching paused once the month's budget is used up (#9, NFR-4).
+   */
   coaching?: CoachingDeps;
   newId?: () => string;
   now?: () => Date;
@@ -62,11 +65,20 @@ export interface ServerDeps {
   opsStatsToken?: string;
   /**
    * The stored usage ledger (FR-29, NFR-5). Default: `store`, when it keeps one (the SQLite store
-   * does). Without one, nothing is recorded and /ops/daily-stats answers 503.
+   * does). Without one, nothing is recorded, /ops/daily-stats answers 503 and there is no monthly
+   * budget guard (#9).
    */
   ledger?: UsageLedger;
-  /** Prices per model for the stats' spendUsd. Default: config/models.json pricingPerMTok, read on first use. */
+  /**
+   * Prices per model for the stats' spendUsd and the budget guard. Default: config/models.json
+   * pricingPerMTok, read at startup for the guard, else on first use.
+   */
   pricing?: Pricing;
+  /**
+   * The month's Claude budget in USD (NFR-4, #9): once the ledger's spend reaches it, no new tutor
+   * ask starts until the next UTC month. Default: config/tutor.json budget.monthlySoftCapUsd.
+   */
+  monthlyCapUsd?: number;
   /**
    * The stored ops events (#82, FR-31): deploy.live and explorer.unreachable. Default: `store`,
    * when it keeps them (the SQLite store does). Without them nothing is recorded and
@@ -168,6 +180,12 @@ export function buildServer(deps: ServerDeps): { app: FastifyInstance; games: Ga
   const engineOnly = deps.engineOnly ?? !lichessTokenSet(process.env["LICHESS_TOKEN"]);
   // deploy.live (#82, FR-31): once per new commit, before any game is loaded or served.
   if (opsLog) recordDeployLive(opsLog, deps.commit !== undefined ? deps.commit : runningCommit(), now(), app.log);
+  let pricing: Pricing | undefined = deps.pricing;
+  // The budget guard (#9, NFR-4) needs a ledger to count and a tutor to pause.
+  const budget =
+    ledger && deps.coaching?.tutor
+      ? { capUsd: deps.monthlyCapUsd ?? loadMonthlyCapUsd(), pricing: (pricing ??= loadPricing()) }
+      : undefined;
   const games = createGameManager({
     bot: deps.bot,
     store: deps.store,
@@ -175,6 +193,7 @@ export function buildServer(deps: ServerDeps): { app: FastifyInstance; games: Ga
     ...(deps.newId ? { newId: deps.newId } : {}),
     ...(deps.now ? { now: deps.now } : {}),
     ...(ledger ? { ledger } : {}),
+    ...(budget ? { budget } : {}),
     ...(opsLog ? { opsLog } : {}),
     explorerConfigured: !engineOnly,
     log: app.log,
@@ -245,7 +264,6 @@ export function buildServer(deps: ServerDeps): { app: FastifyInstance; games: Ga
 
   // Daily usage counts for the ops dashboard (FR-29, #60; IR-10, NFR-15). Counts only.
   const opsToken = deps.opsStatsToken?.trim() ?? "";
-  let pricing: Pricing | undefined = deps.pricing;
   const warnedModels = new Set<string | null>();
   /**
    * The shared gate of the /ops routes (IR-10): 404 when OPS_STATS_TOKEN is off, 401 for a missing

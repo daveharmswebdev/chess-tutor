@@ -11,6 +11,7 @@ interface TutorJson {
   keyMoments?: KeyMomentThresholds;
   bot?: BotConfig;
   tutor?: { effort?: TutorConfig["effort"]; maxToolRounds?: number; attemptToleranceCp?: number };
+  budget?: { monthlySoftCapUsd?: number };
 }
 
 function readConfig(path: string): TutorJson {
@@ -75,6 +76,18 @@ export function loadAttemptToleranceCp(path: string = TUTOR_CONFIG_PATH): number
   const cp = readConfig(path).tutor?.attemptToleranceCp;
   if (typeof cp !== "number" || cp < 0) throw new Error(`"tutor.attemptToleranceCp" in ${path} must be a number >= 0`);
   return cp;
+}
+
+/**
+ * config/tutor.json `budget.monthlySoftCapUsd` (NFR-4, #9): once a UTC month's Claude spend
+ * reaches it, coaching is paused until the next month.
+ */
+export function loadMonthlyCapUsd(path: string = TUTOR_CONFIG_PATH): number {
+  const usd = readConfig(path).budget?.monthlySoftCapUsd;
+  if (typeof usd !== "number" || !Number.isFinite(usd) || usd <= 0) {
+    throw new Error(`"budget.monthlySoftCapUsd" in ${path} must be a number > 0`);
+  }
+  return usd;
 }
 
 /** USD per million tokens for one model (config/models.json pricingPerMTok; NFR-5, FR-29). */

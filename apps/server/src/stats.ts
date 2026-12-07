@@ -12,6 +12,19 @@ export type { DailyStats, UsageCounts };
 /** USD per million tokens by model id (config/models.json pricingPerMTok). */
 export type Pricing = Record<string, ModelPrice>;
 
+/** What one ledger row's tokens cost in USD (NFR-5), or null when its model has no price. Shared with the budget guard (#9). */
+export function usageCostUsd(e: UsageEvent, pricing: Pricing): number | null {
+  const price = e.model !== null && Object.hasOwn(pricing, e.model) ? pricing[e.model] : undefined;
+  if (!price) return null;
+  return (
+    (e.inputTokens * price.input +
+      e.outputTokens * price.output +
+      e.cacheReadInputTokens * price.cacheRead +
+      e.cacheCreationInputTokens * price.cacheWrite) /
+    1e6
+  );
+}
+
 export const BOT_FAILED = "bot_failed";
 /** Same value as games.ts CANCELLED_REASON: a ledger row for an ask the server cancelled. */
 export const CANCELLED = "cancelled";
@@ -123,19 +136,14 @@ export function computeDailyStats(input: DailyStatsInput): DailyStats {
     c.claude.outputTokens += e.outputTokens;
     c.claude.cacheReadInputTokens += e.cacheReadInputTokens;
     c.claude.cacheCreationInputTokens += e.cacheCreationInputTokens;
-    const price = e.model === null ? undefined : Object.hasOwn(input.pricing, e.model) ? input.pricing[e.model] : undefined;
-    if (!price) {
+    const usd = usageCostUsd(e, input.pricing);
+    if (usd === null) {
       // Its requests added nothing to spend: "cost unknown", not "cost nothing" (#115).
       c.claude.unpricedRequests += e.requests;
       unknown.add(e.model);
       continue;
     }
-    spend[source] +=
-      (e.inputTokens * price.input +
-        e.outputTokens * price.output +
-        e.cacheReadInputTokens * price.cacheRead +
-        e.cacheCreationInputTokens * price.cacheWrite) /
-      1e6;
+    spend[source] += usd;
   }
 
   for (const source of ["player", "demo"] as const) {
