@@ -154,7 +154,7 @@ function sseMessage(event: GameEvent): string {
 /**
  * The game API (#6: FR-1, FR-4, FR-5, IR-5; #7: FR-7 to FR-12, NFR-9) over injected
  * dependencies, so tests use a fake bot, analyzer and tutor, and fastify.inject. On start,
- * games still playing in the store are loaded and resume (#47: NFR-14). On close, games stay
+ * the newest game of each source still playing in the store resumes (#47, #50: NFR-14). On close, games stay
  * saved as they are (not abandoned), tutor asks are aborted, and open event streams are
  * ended. The caller owns bot/engine and store lifetimes.
  */
@@ -345,8 +345,10 @@ export function buildServer(deps: ServerDeps): { app: FastifyInstance; games: Ga
 
   app.get<{ Params: { id: string } }>("/api/games/:id/events", (request, reply) => {
     const { id } = request.params;
-    const view = games.view(id);
-    if (!view) {
+    // The current state, and the bot's error while the game is bot-failed (#50). Subscribed below
+    // in the same tick, so no event is lost or doubled.
+    const first = games.snapshot(id);
+    if (!first) {
       reply.status(404).send(apiError(`no game with id "${id}"`));
       return;
     }
@@ -358,7 +360,7 @@ export function buildServer(deps: ServerDeps): { app: FastifyInstance; games: Ga
       connection: "keep-alive",
       "x-accel-buffering": "no",
     });
-    res.write(sseMessage({ type: "state", game: view }));
+    for (const event of first) res.write(sseMessage(event));
     const unsubscribe = games.subscribe(id, (event) => res.write(sseMessage(event)));
     const keepAlive = setInterval(() => res.write(": keep-alive\n\n"), deps.keepAliveMs ?? DEFAULT_KEEP_ALIVE_MS);
     streams.add(res);

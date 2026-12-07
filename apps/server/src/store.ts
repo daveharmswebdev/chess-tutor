@@ -126,6 +126,11 @@ export interface GameStore {
   get(id: string): StoredGame | undefined;
   /** Every game whose status is "playing", oldest first (loaded on startup, #47). */
   listPlaying(): StoredGame[];
+  /**
+   * Every ended game whose saved state still has a try to grade (#50, NFR-14), oldest first.
+   * Rows with no state, or a state that is not JSON, are skipped.
+   */
+  listGrading(): StoredGame[];
   close(): void;
 }
 
@@ -182,6 +187,12 @@ export function createSqliteGameStore(path: string): SqliteGameStore {
   );
   const select = db.prepare("SELECT * FROM games WHERE id = ?");
   const selectPlaying = db.prepare("SELECT * FROM games WHERE status = 'playing' ORDER BY created_at, id");
+  // CASE, so json_type only ever sees valid JSON (it throws on anything else).
+  const selectGrading = db.prepare(
+    `SELECT * FROM games WHERE status <> 'playing'
+       AND CASE WHEN json_valid(state) THEN json_type(state, '$.tutor.grading') = 'object' ELSE 0 END
+     ORDER BY created_at, id`,
+  );
   const insertUsage = db.prepare(
     `INSERT INTO usage_events (at, game_id, source, kind, ok, reason, ms, requests, input_tokens, output_tokens,
        cache_read_input_tokens, cache_creation_input_tokens, model)
@@ -203,6 +214,9 @@ export function createSqliteGameStore(path: string): SqliteGameStore {
     },
     listPlaying() {
       return selectPlaying.all().map(fromRow);
+    },
+    listGrading() {
+      return selectGrading.all().map(fromRow);
     },
     recordUsage(e) {
       insertUsage.run(

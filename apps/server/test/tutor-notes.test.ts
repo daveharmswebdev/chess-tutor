@@ -53,6 +53,7 @@ function freshStore() {
     save: (game: SavedGame) => inner.save(game),
     get: (id) => inner.get(id),
     listPlaying: () => inner.listPlaying(),
+    listGrading: () => inner.listGrading(),
     close: () => inner.close(),
   };
 }

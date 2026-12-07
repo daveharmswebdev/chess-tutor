@@ -175,7 +175,7 @@ describe("GET /api/games/:id/events (real socket)", () => {
       let retried: GameView | undefined;
       const messages = await readEvents(
         `/api/games/${game.id}/events`,
-        (m) => m.event === "bot_move" || m.event === "error",
+        (m) => m.event === "bot_move",
         async () => {
           const res = await fetch(`${base}/api/games/${game.id}/bot-retry`, { method: "POST" });
           expect(res.status).toBe(200);
@@ -183,6 +183,8 @@ describe("GET /api/games/:id/events (real socket)", () => {
         },
       );
       expect(messages[0]!.data).toMatchObject({ type: "state", game: { botThinking: false, moves: [] } });
+      // The failure came before this connection: its error follows the first state (#50), once.
+      expect(messages.map((m) => m.event)).toEqual(["state", "error", "state", "bot_move"]);
       expect(retried).toMatchObject({ botThinking: true, status: "playing", moves: [] });
       expect(messages.at(-1)!.data).toMatchObject({
         type: "bot_move",
