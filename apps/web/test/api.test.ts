@@ -114,6 +114,18 @@ describe("api client", () => {
     expect(err.message).toBe("Coaching is not available right now: no API key");
   });
 
+  it("shows a 503 reason that already says what coaching is doing as it is (#9, NFR-9)", async () => {
+    for (const reason of [
+      "Coaching is paused: this month's $25 budget is used up. You can keep playing; coaching comes back on 1 August.",
+      "Coaching is off: no API key is set.",
+    ]) {
+      const err = await rejection(createApiClient({ fetch: fakeFetch(503, { error: reason }) }).tutorHint("g1"));
+      expect(err.message).toBe(reason);
+    }
+    const bare = await rejection(createApiClient({ fetch: fakeFetch(503, {}) }).tutorHint("g1"));
+    expect(bare.message).toBe("Coaching is not available right now.");
+  });
+
   it("reports a network failure as status 0 with a readable message", async () => {
     const api = createApiClient({
       fetch: (async () => {

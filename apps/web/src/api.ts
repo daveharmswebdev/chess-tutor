@@ -60,6 +60,8 @@ export function readableError(status: number, body: unknown): string {
     case 409:
       return reason ? `Not possible right now: ${reason}` : "Not possible right now.";
     case 503:
+      // The server's own sentence ("Coaching is paused: ...") needs no second one in front (#9, NFR-9).
+      if (reason?.startsWith("Coaching is")) return reason;
       return reason ? `Coaching is not available right now: ${reason}` : "Coaching is not available right now.";
     default:
       return `Server error (${status}).`;

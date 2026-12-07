@@ -23,6 +23,7 @@ import {
   type GameAction,
   type GameState,
 } from "./game-state.ts";
+import { isSpendView } from "./spend.ts";
 
 /** The part of the browser EventSource the controller uses. */
 export interface EventSourceLike {
@@ -97,6 +98,7 @@ const EVENT_TYPES = [
   "tutor_failed",
   "tutor_reveal",
   "tutor_attempt",
+  "spend",
 ] as const satisfies ReadonlyArray<GameEvent["type"]>;
 
 function statusOf(e: unknown): number | null {
@@ -160,6 +162,8 @@ function wellFormed(e: Record<string, unknown>): boolean {
         typeof e["cpLoss"] === "number"
       );
     }
+    case "spend":
+      return isSpendView(e["spend"]);
     default:
       return false;
   }
