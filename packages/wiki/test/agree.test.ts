@@ -6,9 +6,8 @@ import { gitRepo } from "../src/git.ts";
 import { parsePage } from "../src/page.ts";
 import { statusOf } from "../src/status.ts";
 import type { IssueResolver } from "../src/types.ts";
-import { wordingSha } from "../src/wording.ts";
 import { PATH, noIssues, pageText, stamp, tempRepo } from "./helpers.ts";
-import { run } from "./run.ts";
+import { run, shown } from "./run.ts";
 
 const open: IssueResolver = () => ({ result: "found", state: "OPEN", changedOn: null });
 const draft = (sources?: string[]) => pageText({ ...(sources ? { sources } : {}), affirmed: null });
@@ -22,9 +21,10 @@ function setup(text: string, issues = noIssues) {
   const t = tempRepo();
   const base = t.commit("2026-12-01", { "a.txt": "1" });
   t.write(PATH, text);
-  const agree = (o: Record<string, string> = {}) => {
-    const all = { by: "Dave Harms", at: "2026-12-06", commit: base, wording: wordingSha(parsed(text)), ...o };
-    return run(t.root, ["agree", PATH, ...Object.entries(all).map(([k, v]) => `--${k}=${v}`)], issues);
+  const seen = shown(t.root, PATH, issues) ?? "0".repeat(16);
+  const agree = (o: Record<string, string> = {}, now = issues) => {
+    const all = { by: "Dave Harms", at: "2026-12-06", commit: base, shown: seen, ...o };
+    return run(t.root, ["agree", PATH, ...Object.entries(all).map(([k, v]) => `--${k}=${v}`)], now);
   };
   return { ...t, base, agree, read: () => readFileSync(join(t.root, PATH), "utf8") };
 }
@@ -119,6 +119,60 @@ it("takes the fingerprints at --commit, not HEAD or disk, and accepts a short sh
   expect(parsed(t.read()).meta.affirmed).toMatchObject({ commit: t.base, fingerprints: { "file:a.txt": t.git(["rev-parse", `${t.base}:a.txt`]) } });
 });
 
+describe("what was shown", () => {
+  const CHANGED = /the page or a source changed since it was shown; preview it again/;
+  const state = (s: string): IssueResolver => () => ({ result: "found", state: s, changedOn: null });
+
+  /** Agrees after `change`, at the new HEAD. */
+  const refusedAfter = (text: string, change: (t: ReturnType<typeof setup>) => void, issues = noIssues, now = issues) => {
+    const t = setup(text, issues);
+    change(t);
+    const before = t.read();
+    expect(t.agree({ commit: t.git(["rev-parse", "HEAD"]) }, now)).toMatchObject({ code: 1, out: "", err: expect.stringMatching(CHANGED) });
+    expect(t.read()).toBe(before);
+  };
+
+  it("a file changed since", () => refusedAfter(draft(), (t) => void t.commit("2026-12-02", { "a.txt": "the promise is now broken" })));
+  it.each(["issue", "pr"])("the state of an %s changed since", (kind) =>
+    refusedAfter(draft([`{ kind: ${kind}, number: 9 }`]), () => {}, state("OPEN"), state("CLOSED")));
+  it("the wording changed since", () => refusedAfter(draft(), (t) => t.write(PATH, draft().replace("Because.", "So."))));
+
+  const twice = "[{ kind: file, path: a.txt }, { kind: file, path: b.txt }]";
+  it.each([
+    ["a source added", "[{ kind: file, path: a.txt }]", twice],
+    ["a source dropped", twice, "[{ kind: file, path: a.txt }]"],
+    ["sources reordered", twice, "[{ kind: file, path: b.txt }, { kind: file, path: a.txt }]"],
+    ["a source pointed elsewhere", "[{ kind: file, path: a.txt }]", "[{ kind: file, path: b.txt }]"],
+    ["a web page's fingerprint", '[{ kind: external, url: "https://e.com", retrieved: 2026-12-01, fingerprint: a }]', '[{ kind: external, url: "https://e.com", retrieved: 2026-12-01, fingerprint: b }]'],
+  ])("%s since", (_name, from, to) => {
+    const t = setup(draft());
+    t.commit("2026-12-02", { "b.txt": "1" });
+    const saying = (s: string) => draft().replace("[{ kind: file, path: a.txt }]", s);
+    t.write(PATH, saying(from));
+    const seen = shown(t.root, PATH)!;
+    expect(seen).toMatch(/^[0-9a-f]{16}$/);
+    t.write(PATH, saying(to));
+    expect(t.agree({ shown: seen, commit: t.git(["rev-parse", "HEAD"]) })).toMatchObject({ code: 1, err: expect.stringMatching(CHANGED) });
+    expect(t.read()).toBe(saying(to));
+  });
+
+  it("an unrelated commit doesn't matter", () => {
+    const t = setup(draft());
+    const head = t.commit("2026-12-02", { "b.txt": "1" });
+    expect(t.agree({ commit: head })).toMatchObject({ code: 0, err: "" });
+  });
+
+  it.each<[string, string, IssueResolver]>([
+    ["unavailable", "{ kind: issue, number: 9 }", () => ({ result: "unavailable", reason: "no gh" })],
+    ["missing", "{ kind: file, path: nope }", noIssues],
+  ])("with a source %s, there is nothing to agree to", (_name, source, issues) => {
+    const t = setup(draft([source]), issues);
+    const r = run(t.root, ["preview", PATH, "--base", "HEAD", "--out", ".git/p.html"], issues).json();
+    expect(r.shown).toBeNull();
+    expect(r.problems).toEqual([expect.stringMatching(/issue:9|file:nope/)]);
+  });
+});
+
 describe("refuses, writing nothing", () => {
   const refused = (text: string, o: Record<string, string>, why: RegExp, issues = noIssues, code = 1) => {
     const t = setup(text, issues);
@@ -126,8 +180,8 @@ describe("refuses, writing nothing", () => {
     expect(t.read()).toBe(text);
   };
 
-  it("other wording than was shown", () => refused(draft(), { wording: "00000000" }, /wording/));
-  it("wording that isn't a fingerprint", () => refused(draft(), { wording: "nope" }, /wording/));
+  it("something other than was shown", () => refused(draft(), { shown: "0".repeat(16) }, /preview it again/));
+  it("--wording, which --shown replaced", () => refused(draft(), { wording: "00000000" }, /usage/, noIssues, 2));
   it("an unknown commit", () => refused(draft(), { commit: "deadbeef" }, /deadbeef/));
   it("an impossible date", () => refused(draft(), { at: "2026-02-30" }, /2026-02-30/));
   it("a name on two lines", () => refused(draft(), { by: "a\nb" }, /name/));

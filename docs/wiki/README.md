@@ -28,7 +28,7 @@ At the end of a cycle, code lists the pages the work touched and the wiki agent 
 
 - **Agree.** The page records who agreed, when, and to which wording and sources.
 - **Amend.** The draft is corrected and shown again.
-- **Deny.** The refusal and its reason are kept in `denied.json`, so the draft isn't proposed again until something it rests on changes. The owner says whether the draft was wrong or the product broke its promise.
+- **Deny.** The refusal and its reason are kept in `denied.json`, so the draft isn't proposed again until something it rests on changes, or, if the product was wrong, until work on the promise is merged. The owner says whether the draft was wrong or the product broke its promise.
 
 ## What a page looks like
 
@@ -119,8 +119,8 @@ Commands:
 Commands for the review. A wrong or missing option prints how to use the command (exit code 2); any other failure says why and writes nothing (exit code 1). The JSON is all there is on standard output.
 
 - `pnpm wiki:affected --from <sha> [--promises FR-3,NFR-2] [--items 84,88]` lists, as JSON, what the merges since `<sha>` touch: pages to `update`, promises to `create` a page for, and what was `skipped`, each with why. `--promises` takes the IDs on the merged issues' Implements lines; `--items`, the merged PRs and closed issues. It reads the latest commit and never asks GitHub.
-- `pnpm wiki:preview <page> --base <sha> --out <file.html> [--repo <https url>]` writes the draft as one HTML file, marked against the page at `<sha>` (usually the head of `main`). `--repo` is the GitHub address, for links to sources. It prints the draft's `wording` fingerprint, whether it's `new`, and any `problems` to fix before the owner can agree.
-- `pnpm wiki:agree <page> --by <name> --at <YYYY-MM-DD> --commit <sha> --wording <8 hex>` writes the `affirmed` record, once the owner has agreed. `--wording` is the one the preview printed: if the page has changed since, it refuses. `--commit` is the head of `main` when they decided; sources are fingerprinted there.
+- `pnpm wiki:preview <page> --base <sha> --out <file.html> [--repo <https url>]` writes the draft as one HTML file, marked against the page at `<sha>` (usually the head of `main`). `--repo` is the GitHub address, for links to sources. Every fold is open, and a note says where the layout changed in a way the highlighting can't show. It prints `shown` (a fingerprint of the wording, the sources and what the sources say at the latest commit, which `wiki:agree` needs), the `wording` fingerprint alone, whether the page is `new`, and any `problems` to fix before the owner can agree. `shown` is null when a source is missing or couldn't be checked.
+- `pnpm wiki:agree <page> --by <name> --at <YYYY-MM-DD> --commit <sha> --shown <16 hex>` writes the `affirmed` record, once the owner has agreed. `--shown` is the one the preview printed: if the page or one of its sources has changed since, it refuses, and the draft must be previewed again. Other changes on `main` don't matter. `--commit` is the head of `main` when they decided; sources are fingerprinted there.
 - `pnpm wiki:deny <page> --by <name> --at <YYYY-MM-DD> --reason <text> [--product]` adds the refusal to `denied.json` and leaves the draft alone. `--product` means the product broke its promise. Commit the file: `wiki:affected` reads the committed one.
 
-A denial stops applying when a source of the denied draft changes, when one of its issues or PRs is in `--items`, when the page has a changed source the denied draft didn't, or when the page is agreed to on a later date. A web page counts as changed when the page on `main` records a different fingerprint from the denied draft.
+A denial stops applying when a source of the denied draft changes, when one of its issues or PRs is in `--items`, when the page has a changed source the denied draft didn't, or when the page is agreed to on a later date. One made with `--product` also stops applying when one of the draft's promises is in `--promises`: the product may have been fixed. A web page counts as changed when the page on `main` records a different fingerprint from the denied draft.

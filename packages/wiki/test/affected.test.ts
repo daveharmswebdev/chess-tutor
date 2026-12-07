@@ -108,14 +108,14 @@ describe("denials", () => {
   const WHY = expect.stringMatching(/6 Dec 2026.*Too vague/);
 
   /** After `change`, denies a draft, drops it and commits the record. */
-  function denied(slug = "strength", text = thePage(), change: Record<string, string> = { "a.txt": "2" }) {
+  function denied(slug = "strength", text = thePage(), change: Record<string, string> = { "a.txt": "2" }, ...flags: string[]) {
     const t = setup();
     t.commit("2026-12-02", change);
     const path = `docs/wiki/${slug}.md`;
     const deny = (at: string, reason: string) => {
       t.write(path, text);
       const state = () => ({ result: "found", state: "OPEN", changedOn: null }) as const;
-      expect(run(t.root, ["deny", path, "--by", "Dave", "--at", at, "--reason", reason], state)).toMatchObject({ code: 0, err: "" });
+      expect(run(t.root, ["deny", path, "--by", "Dave", "--at", at, "--reason", reason, ...flags], state)).toMatchObject({ code: 0, err: "" });
       t.commit(at, slug === "strength" ? { [path]: thePage() } : { [path]: null });
     };
     deny("2026-12-06", "Too vague");
@@ -171,6 +171,22 @@ describe("denials", () => {
     expect(t.affected("--promises", "FR-4").json()).toMatchObject({ create: [], skipped: [{ promise: "FR-4", why: WHY }] });
     t.commit("2026-12-07", { "b.txt": "3" });
     expect(t.affected("--promises", "FR-4").json()).toMatchObject({ create: [{ promise: "FR-4" }], skipped: [] });
+  });
+
+  describe("because the product broke its promise", () => {
+    it("a page is proposed again once merged work names its promise", () => {
+      const t = denied("strength", thePage(), { "a.txt": "2" }, "--product");
+      t.commit("2026-12-07", { "fix.txt": "1" });
+      expect(t.affected().json()).toMatchObject({ update: [], skipped: [{ slug: "strength", why: WHY }] });
+      expect(t.affected("--promises", "FR-4").json().skipped).toEqual([{ slug: "strength", why: WHY }]);
+      expect(t.affected("--promises", "FR-3").json()).toMatchObject({ update: [{ slug: "strength" }], skipped: [] });
+    });
+
+    it("so is a new page", () => {
+      const t = denied("legal", fr4, { "a.txt": "2" }, "--product");
+      t.commit("2026-12-07", { "fix.txt": "1" });
+      expect(t.affected("--promises", "FR-4").json()).toMatchObject({ create: [{ promise: "FR-4" }], skipped: [] });
+    });
   });
 
   it("the latest denial decides", () => {

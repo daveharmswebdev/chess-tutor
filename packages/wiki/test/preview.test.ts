@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import type { IssueResolver } from "../src/types.ts";
 import { wordingSha } from "../src/wording.ts";
 import { PATH, noIssues, page, pageText, stamp, tempRepo } from "./helpers.ts";
-import { run } from "./run.ts";
+import { renderBody } from "../src/render.ts";
+import { run, shown } from "./run.ts";
 
 const REPO = "https://github.com/o/r";
 const files = (n: number) => ({
@@ -23,11 +24,8 @@ function setup(sources: string[], edit: (text: string) => string = (t) => t, iss
   const one = t.commit("2026-12-01", files(1));
   const text = pageText({ sources, affirmed: null });
   t.write(PATH, text);
-  const r = run(t.root, ["agree", PATH, "--by", "D", "--at", "2026-12-01", "--commit", one, "--wording", wordingSha(page(text))], () => ({
-    result: "found",
-    state: "OPEN",
-    changedOn: null,
-  }));
+  const open: IssueResolver = () => ({ result: "found", state: "OPEN", changedOn: null });
+  const r = run(t.root, ["agree", PATH, "--by", "D", "--at", "2026-12-01", "--commit", one, `--shown=${shown(t.root, PATH, open)}`], open);
   if (r.code) throw new Error(r.err);
   const base = t.commit("2026-12-02", files(2));
   t.write(PATH, edit(read()));
@@ -57,7 +55,7 @@ describe("the page", () => {
     const t = setup(SAME);
     const r = t.preview("--repo", REPO);
     expect(r).toMatchObject({ code: 0, err: "" });
-    expect(r.json()).toEqual({ slug: "strength", wording: wordingSha(page(t.read())), new: false, problems: [] });
+    expect(r.json()).toEqual({ slug: "strength", wording: wordingSha(page(t.read())), shown: expect.stringMatching(/^[0-9a-f]{16}$/), new: false, problems: [] });
     expect(r.html).toMatch(/^<!doctype html>/i);
     expect(r.html).toContain('name="viewport"');
     expect(r.html).toContain("prefers-color-scheme: dark");
@@ -137,13 +135,106 @@ describe("changes", () => {
     expect(marks(changed("```\nx < 1\n```", "```\nx < 2\n```"))).toEqual(["x &lt; 2"]);
   });
 
-  it("opens a fold that holds a change, and leaves others folded", () => {
+  it.each([
+    ["an image's", "![Chart](a.png)", "![Chart](b.png)"],
+    ["an image's inside a link", "[![Chart](a.png)](https://e.com)", "[![Chart](b.png)](https://e.com)"],
+    ["a mail", "[Us](mailto:a@e.com)", "[Us](mailto:b@e.com)"],
+    ["a //host", "[Us](//a.com)", "[Us](//b.com)"],
+    ["a good link's", "[Us](https://a.com)", "[Us](https://b.com)"],
+    ["a relative link's", "[Us](a.md)", "[Us](b.md)"],
+    ["a link with no text's", "[](https://a.com)", "[](https://b.com)"],
+  ])("%s address", (_name, before, after) => {
+    const html = changed(`See ${before} here.`, `See ${after} here.`);
+    expect(marks(html)).toHaveLength(1);
+    expect(marks(html)[0]).toMatch(/b\.png|b@e\.com|\/\/b\.com|b\.md/);
+    expect(removed(html)).toHaveLength(1);
+  });
+
+  it("shows as text an address that isn't followed", () => {
+    expect(changed("x", "![Chart](b.png)")).toContain("[image: Chart (b.png)]");
+    expect(changed("x", "[Us](//b.com)")).toContain("Us (//b.com)");
+  });
+
+  const layout = (before: string, after: string) => {
+    const saying = (s: string) => `# Top\n\nIntro.\n\n## A\n<!-- section: a -->\n\n${s}\n`;
+    const { parts } = renderBody(saying(after), saying(before));
+    expect(parts[0]!.layout).toBe(false);
+    return parts[1]!.layout;
+  };
+
+  it("shows the layout note in the section it's about", () => {
+    const html = changed("One.", "> One.");
+    expect(html.split("The layout of this part changed")).toHaveLength(2);
+    expect(html.indexOf("The layout of this part changed")).toBeGreaterThan(html.indexOf("<h1>"));
+    expect(changed("One.", "Two.")).not.toContain("The layout of this part changed");
+  });
+
+  it.each([
+    ["a sentence folded away", "One.\n\nTwo.", "One.\n\n<details>\n<summary>More</summary>\n\nTwo.\n\n</details>"],
+    ["a bare fold", "One.", "<details>\n\nOne.\n\n</details>"],
+    ["a fold that starts open", "<details>\n\nOne.\n\n</details>", "<details open>\n\nOne.\n\n</details>"],
+    ["what a fold covers", "<details>\n\nOne.\n\n</details>\n\nTwo.", "<details>\n\nOne.\n\nTwo.\n\n</details>"],
+    ["a list's start", "3. One.", "5. One."],
+    ["a numbered list", "- One.", "1. One."],
+    ["a quote", "One.", "> One."],
+    ["a ### heading", "One.", "### One."],
+    ["where paragraphs break", "One. Two.\n\nThree.", "One.\n\nTwo. Three."],
+    ["a nested list", "- One.\n- Two.", "- One.\n  - Two."],
+    ["a link's hidden title", '[Us](https://a.com "x")', '[Us](https://a.com "y")'],
+    ["a code block's language", "```js\nx\n```", "```ts\nx\n```"],
+    ["a table's alignment", "| A |\n|---|\n| 1 |", "| A |\n|--:|\n| 1 |"],
+    ["a rule", "One.", "One.\n\n---"],
+    ["an unused link definition", "One.\n\n[a]: https://a.com", "One.\n\n[a]: https://b.com"],
+    ["spelling the reader can't see", "One & two.", "One &amp; two."],
+  ])("notes a change of layout: %s", (_name, before, after) => {
+    expect(layout(before, after)).toBe(true);
+    expect(layout(after, before)).toBe(true);
+    // A marked sentence elsewhere in the section doesn't hide it.
+    expect(layout(`Old.\n\n${before}`, `New.\n\n${after}`)).toBe(true);
+  });
+
+  it("no layout note for white space or for changed sentences", () => {
+    expect(layout("One. Two.", "One.\nTwo.\n\n")).toBe(false);
+    expect(layout("One. Two. Three.", "One. New. 2. Three!")).toBe(false);
+    expect(layout("One.", "One.")).toBe(false);
+  });
+
+  it("notes a changed order of sections, at the top", () => {
+    const t = tempRepo();
+    const [a, b] = ["\n## A\n<!-- section: a -->\n\nAlpha.\n", "\n## B\n<!-- section: b -->\n\nBeta.\n"];
+    const base = t.commit("2026-12-01", { "a.txt": "1", [PATH]: pageText() + a + b });
+    const preview = (text: string) => {
+      t.write(PATH, text);
+      run(t.root, ["preview", PATH, "--base", base, "--out", "p.html"]);
+      return readFileSync(join(t.root, "p.html"), "utf8");
+    };
+    const NOTE = "The order of the sections changed";
+    const html = preview(pageText() + b + a);
+    expect(html).toContain(NOTE);
+    expect(html.indexOf(NOTE)).toBeLessThan(html.indexOf("<h1>"));
+    expect(preview(pageText() + b)).not.toContain(NOTE);
+    expect(preview(pageText() + a + b)).not.toContain(NOTE);
+  });
+
+  it("a source dropped from one section but kept in another", () => {
+    const t = tempRepo();
+    const other = "\n## B\n<!-- section: b -->\n\nBeta.\n";
+    const text = (sources: string) => pageText({ affirmed: null }).replace("---\n#", `  b:\n    sources: [${sources}]\n---\n#`) + other;
+    const a = "{ kind: file, path: a.txt }";
+    const base = t.commit("2026-12-01", { "a.txt": "1", "b.txt": "1", [PATH]: text(`${a}, { kind: file, path: b.txt }`) });
+    t.write(PATH, text("{ kind: file, path: b.txt }"));
+    run(t.root, ["preview", PATH, "--base", base, "--out", "p.html"]);
+    expect(readFileSync(join(t.root, "p.html"), "utf8")).toMatch(/No longer a source[\s\S]*a\.txt/);
+  });
+
+  it("opens every fold", () => {
     const fold = (s: string, x: string) => `<details>\n<summary>${s}</summary>\n\n${x}\n\n</details>`;
     const html = changed(fold("History", "Old."), fold("Past", "New."));
     expect(marks(html)).toEqual(["Past", "New."]);
     expect(html).toContain("<details open>");
     const same = changed(fold("H", "x"), fold("H", "x"));
-    expect(same).toContain("<details>");
+    expect(same).toContain("<details open>");
+    expect(same).not.toContain("<details>");
     expect(same).toContain("<summary>H</summary>");
   });
 

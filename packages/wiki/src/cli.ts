@@ -55,10 +55,10 @@ const COMMANDS = new Map<string, Command>([
   [
     "agree",
     {
-      usage: "<page> --by <name> --at <YYYY-MM-DD> --commit <sha> --wording <8 hex>",
+      usage: "<page> --by <name> --at <YYYY-MM-DD> --commit <sha> --shown <16 hex>",
       page: true,
-      required: ["by", "at", "commit", "wording"],
-      run: (env, o) => agree(env, { page: o.page!, by: o.by!, at: o.at!, commit: o.commit!, wording: o.wording! }),
+      required: ["by", "at", "commit", "shown"],
+      run: (env, o) => agree(env, { page: o.page!, by: o.by!, at: o.at!, commit: o.commit!, shown: o.shown! }),
     },
   ],
   [

@@ -4,7 +4,8 @@ import { Refusal, knownCommit, parsed, readDraft, writeOut, type CliEnv } from "
 import { gitRepo, type GitRepo } from "./git.ts";
 import type { Page, Source } from "./page.ts";
 import { escape, renderBody, safeHref } from "./render.ts";
-import { fingerprintSource, pageSources, sourceKey, sourceLabel, sourcePath, sourceText } from "./sources.ts";
+import { shownSha } from "./shown.ts";
+import { fingerprintSource, sourceKey, sourceLabel, sourcePath, sourceText } from "./sources.ts";
 import { plainDate } from "./status.ts";
 import type { Deps } from "./types.ts";
 import { wordingSha } from "./wording.ts";
@@ -33,8 +34,9 @@ export function preview(env: CliEnv, o: { page: string; base: string; out: strin
   const deps = { repo, issues: env.issues };
 
   writeOut(o.out, html(page, { deps, repo, head, base, before, repoUrl }));
+  const shown = shownSha(page, head, deps);
   const problems = contentProblems(page, head, deps);
-  env.log(JSON.stringify({ slug: page.slug, wording: wordingSha(page), new: before === null, problems }, null, 2));
+  env.log(JSON.stringify({ slug: page.slug, wording: wordingSha(page), shown, new: before === null, problems }, null, 2));
 }
 
 function checkRepoUrl(arg: string): string {
@@ -51,17 +53,19 @@ function html(page: Page, c: Context): string {
   const shown = new Set(body.parts.map((p) => p.id));
   // The <div> ends a fold the page left open, so it can't hide the sources.
   const parts = body.parts.map(
-    (p) => `<section>\n<div>\n${p.html}</div>\n${removedList(p.removed)}${p.id !== null && Object.hasOwn(meta.sections, p.id) ? sourcesOf(meta.sections[p.id]!.sources, c) : ""}</section>`,
+    (p) => `<section>\n${p.layout ? note("The layout of this part changed") : ""}<div>\n${p.html}</div>\n${removedList(p.removed)}${p.id !== null && Object.hasOwn(meta.sections, p.id) ? sourcesOf(meta.sections[p.id]!.sources, c) : ""}</section>`,
   );
   // Sources are never left out, even when the body lacks their section.
   for (const [id, s] of Object.entries(meta.sections)) {
     if (!shown.has(id)) parts.push(`<section>\n<h2>No section in the page: ${escape(id)}</h2>\n${sourcesOf(s.sources, c)}</section>`);
   }
   if (body.removed.length) parts.push(`<section>\n<h2>Removed</h2>\n${removedList(body.removed)}</section>`);
-  const now = pageSources(page);
-  const dropped = [...(c.before ? pageSources(c.before) : [])].filter(([key]) => !now.has(key));
+  const dropped = Object.entries(c.before?.meta.sections ?? {}).flatMap(([id, s]) => {
+    const now = Object.hasOwn(meta.sections, id) ? meta.sections[id]!.sources.map(sourceKey) : [];
+    return s.sources.filter((old) => !now.includes(sourceKey(old))).map((old) => `${label(old)}, in section "${id}"`);
+  });
   if (dropped.length) {
-    parts.push(`<aside>\n<p class="label">No longer a source</p>\n<ul>${dropped.map(([, s]) => `<li>${escape(label(s))}</li>`).join("\n")}</ul>\n</aside>`);
+    parts.push(`<aside>\n<p class="label">No longer a source</p>\n<ul>${dropped.map((d) => `<li>${escape(d)}</li>`).join("\n")}</ul>\n</aside>`);
   }
 
   const was = c.before?.meta;
@@ -84,7 +88,7 @@ function html(page: Page, c: Context): string {
     fact("State", STATES[meta.state], was && STATES[was.state]),
     fact("Promises", promises(meta), was && promises(was)),
   ].join("<br>\n")}</p>
-</header>
+${body.reordered ? note("The order of the sections changed") : ""}</header>
 ${parts.join("\n")}
 </main>
 </body>
@@ -95,6 +99,10 @@ ${parts.join("\n")}
 function fact(name: string, now: string, was: string | undefined): string {
   const value = was === undefined || was === now ? escape(now) : `<mark>${escape(now)}</mark> (was: ${escape(was)})`;
   return `${name}: ${value}`;
+}
+
+function note(text: string): string {
+  return `<p class="layout">${text}</p>\n`;
 }
 
 function removedList(removed: string[]): string {
@@ -182,4 +190,5 @@ aside ul, .removed ul { margin: .25rem 0; padding-left: 1.1rem; }
 .note { margin: .25rem 0; }
 .badge { display: inline-block; padding: .1rem .6rem; border: 1px solid var(--soft); border-radius: 1rem; font-size: .85rem; font-weight: 600; }
 .status { color: var(--soft); }
+.layout { display: inline-block; margin: .5rem 0; padding: .1rem .6rem; background: var(--mark); border-radius: 2px; font-size: .9rem; }
 .news { background: var(--mark); color: inherit; padding: 0 .3em; border-radius: 2px; }`;

@@ -47,12 +47,14 @@ const marked = new Marked({
     text(token) {
       return "tokens" in token && token.tokens ? this.parser.parseInline(token.tokens) : escapeText(token.text);
     },
+    // An address that isn't followed is shown, so that changing it can be seen.
     link({ href, tokens }) {
       const url = safeHref(href);
-      const text = this.parser.parseInline(tokens);
-      return url === null ? text : `<a href="${escape(url)}" rel="noreferrer">${text}</a>`;
+      const text = this.parser.parseInline(tokens) || escape(href);
+      if (url !== null) return `<a href="${escape(url)}" rel="noreferrer">${text}</a>`;
+      return text === escape(href) ? text : `${text} (${escape(href)})`;
     },
-    image: ({ text, href }) => `[image: ${escape(text || href)}]`,
+    image: ({ text, href }) => `[image: ${escape(text)} (${escape(href)})]`,
     code: (token) => `<pre><code>${markIf((token as Tokens.Generic).changed, escape(token.text))}</code></pre>\n`,
     codespan: ({ text }) => `<code>${escape(text)}</code>`,
   },
@@ -75,20 +77,27 @@ const inline = (tokens: Token[]): string => new marked.Parser(marked.defaults).p
 interface Piece {
   /** What the reader sees, for comparing and for listing when it is gone. */
   html: string;
+  /** Its Markdown, white space aside. */
+  raw: string;
   mark: () => void;
 }
+
+/** A part's text and layout, in order: pieces of text, and the blocks around them as strings. */
+type Flow = (Piece | string)[];
 
 interface Part {
   /** The section's id, or its heading when it has none; null for what comes before the first section. */
   key: string | null;
   id: string | null;
   tokens: Token[];
-  pieces: Piece[];
+  /** Its Markdown, white space aside. */
+  raw: string;
+  flow: Flow;
 }
 
 /** The page, cut at its ## headings. */
 function split(body: string): Part[] {
-  const parts: Part[] = [{ key: null, id: null, tokens: [], pieces: [] }];
+  const parts: Part[] = [{ key: null, id: null, tokens: [], raw: "", flow: [] }];
   const tokens = marked.lexer(body);
   tokens.forEach((token, i) => {
     const heading = token.type === "heading" && token.depth === 2;
@@ -96,54 +105,78 @@ function split(body: string): Part[] {
       const id = MARKER.exec(tokens[i + 1]?.raw.trim() ?? "")?.[1] ?? null;
       const key = id ?? `heading ${(token as Tokens.Heading).text}`;
       const copies = parts.filter((p) => p.key === key || p.key?.startsWith(`${key} copy`)).length;
-      parts.push({ key: copies ? `${key} copy${copies}` : key, id, tokens: [], pieces: [] });
+      parts.push({ key: copies ? `${key} copy${copies}` : key, id, tokens: [], raw: "", flow: [] });
     }
     if (!MARKER.test(token.raw.trim())) parts.at(-1)!.tokens.push(token);
   });
-  for (const part of parts) part.pieces = pieces(part.tokens);
+  for (const part of parts) {
+    part.raw = tidy(rawOf(part.tokens));
+    part.flow = flow(part.tokens);
+  }
   return parts;
 }
 
-/** Cuts text into pieces, changing the tokens so that each piece can be marked. */
-function pieces(tokens: Token[]): Piece[] {
-  return (tokens as Tokens.Generic[]).flatMap((t): Piece[] => {
+/** Reads a part's text and layout, changing the tokens so that each piece of text can be marked. */
+function flow(tokens: Token[]): Flow {
+  return (tokens as Tokens.Generic[]).flatMap((t): Flow => {
     switch (t.type) {
-      case "list":
-        return (t as Tokens.List).items.flatMap((item) => {
-          const found = pieces(item.tokens);
+      case "space":
+        return [];
+      case "def":
+        return [tidy(t.raw)];
+      case "list": {
+        const { ordered, start, items } = t as Tokens.List;
+        const lines = items.flatMap((item): Flow => {
+          const found = flow(item.tokens);
           // A ticked box is a change even when its text isn't.
-          if (item.task && found[0]) found[0].html = `[${item.checked ? "x" : " "}] ${found[0].html}`;
-          return found;
+          const first = found.find((x) => typeof x !== "string");
+          if (item.task && first) first.html = `[${item.checked ? "x" : " "}] ${first.html}`;
+          return ["item", ...found, "end"];
         });
+        return [`list ${ordered ? start : "-"}`, ...lines, "end"];
+      }
       case "table": {
-        const { header, rows } = t as Tokens.Table;
-        return [header, ...rows].map((row) => {
+        const { header, rows, align } = t as Tokens.Table;
+        const lines = [header, ...rows].flatMap((row): Flow => {
+          const raw = tidy(row.map((cell) => cell.text).join(" | "));
           const cells = row.map((cell): Unit => ({ type: "unit", raw: "", tokens: cell.tokens, changed: false }));
           const html = cells.map((c) => tidy(inline(c.tokens!))).join(" | ");
           row.forEach((cell, i) => (cell.tokens = [cells[i]!]));
-          return { html, mark: () => cells.forEach((c) => (c.changed = true)) };
+          return ["row", { html, raw, mark: () => cells.forEach((c) => (c.changed = true)) }];
         });
+        return [`table ${align.join()}`, ...lines, "end"];
       }
       case "code":
-        return [{ html: `<code>${escape(t.text as string)}</code>`, mark: () => (t.changed = true) }];
+        return ["code", { html: `<code>${escape(t.text as string)}</code>`, raw: String(t.lang ?? ""), mark: () => (t.changed = true) }];
       case "html": {
         const parts = t.raw.split(FOLD_TAG).map((raw): Unit => ({ type: "text", raw, changed: false }));
         Object.assign(t, { type: "htmlUnits", parts });
-        return parts.flatMap((p) => (isFoldTag(p.raw) || !p.raw.trim() ? [] : [{ html: tidy(escape(p.raw)), mark: () => (p.changed = true) }]));
+        return parts.flatMap((p): Flow => {
+          if (isFoldTag(p.raw)) return [p.raw];
+          const raw = tidy(p.raw);
+          return raw ? [{ html: escape(raw), raw, mark: () => (p.changed = true) }] : [];
+        });
       }
       case "paragraph":
       case "heading":
       case "text": {
         const units = sentences(t.tokens ?? []);
         t.tokens = units;
-        return units.flatMap((u) => (u.type === "unit" ? [{ html: tidy(inline(u.tokens!)), mark: () => (u.changed = true) }] : []));
+        const found = units.flatMap((u): Flow => {
+          if (u.type !== "unit") return [u.raw];
+          const html = tidy(inline(u.tokens!));
+          return html ? [{ html, raw: tidy(rawOf(u.tokens!)), mark: () => (u.changed = true) }] : [];
+        });
+        // A list's items hold "text" or "paragraph" depending only on the blank lines between them.
+        return [t.type === "heading" ? `heading ${t.depth}` : "paragraph", ...found, "end"];
       }
       default:
-        return t.tokens ? pieces(t.tokens) : [];
+        return [t.type, ...(t.tokens ? flow(t.tokens) : []), "end"];
     }
   });
 }
 
+const rawOf = (tokens: Token[]) => tokens.map((t) => t.raw).join("");
 const tidy = (html: string) => html.replace(/\s+/g, " ").trim();
 
 /** Groups a block's inline tokens into sentences. One ends only in plain text, so formatting is never cut in two. */
@@ -171,26 +204,37 @@ function sentences(tokens: Token[]): Unit[] {
   return units;
 }
 
-/** Marks what isn't in `before`, and returns what was in `before` and is gone, as HTML. */
-function compare(before: Piece[], now: Piece[]): string[] {
+/** Marks what isn't in `before`. Returns what was there and is gone, as HTML, and whether anything else changed. */
+function compare(before: Part, now: Part): { removed: string[]; layout: boolean } {
+  const text = (p: Part) => p.flow.filter((x) => typeof x !== "string");
+  const a = text(before);
+  const b = text(now);
   // The longest run of pieces in common, in order.
-  const common = Array.from({ length: before.length + 1 }, () => new Array<number>(now.length + 1).fill(0));
-  for (let i = before.length - 1; i >= 0; i--) {
-    for (let j = now.length - 1; j >= 0; j--) {
-      common[i]![j] = before[i]!.html === now[j]!.html ? common[i + 1]![j + 1]! + 1 : Math.max(common[i + 1]![j]!, common[i]![j + 1]!);
+  const common = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      common[i]![j] = a[i]!.html === b[j]!.html ? common[i + 1]![j + 1]! + 1 : Math.max(common[i + 1]![j]!, common[i]![j + 1]!);
     }
   }
-  const gone: string[] = [];
+  const removed: string[] = [];
+  const kept = new Set<Piece>();
+  let marks = 0;
   let i = 0;
   let j = 0;
-  while (i < before.length || j < now.length) {
-    if (i < before.length && j < now.length && before[i]!.html === now[j]!.html) {
-      i++;
-      j++;
-    } else if (j >= now.length || (i < before.length && common[i + 1]![j]! >= common[i]![j + 1]!)) gone.push(before[i++]!.html);
-    else now[j++]!.mark();
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i]!.html === b[j]!.html) {
+      kept.add(a[i++]!).add(b[j++]!);
+    } else if (j >= b.length || (i < a.length && common[i + 1]![j]! >= common[i]![j + 1]!)) removed.push(a[i++]!.html);
+    else {
+      b[j++]!.mark();
+      marks++;
+    }
   }
-  return gone;
+  // What's left once the marked and removed text is taken out must be the same: the blocks, where the kept
+  // text sits in them, and how it's written.
+  const rest = (p: Part) => JSON.stringify(p.flow.filter((x) => typeof x === "string" || kept.has(x)).map((x) => (typeof x === "string" ? x : [x.raw])));
+  const layout = rest(before) !== rest(now) || (before.raw !== now.raw && !marks && !removed.length);
+  return { removed, layout };
 }
 
 export interface RenderedPart {
@@ -199,27 +243,36 @@ export interface RenderedPart {
   html: string;
   /** Sentences that are gone, as safe HTML. */
   removed: string[];
+  /** Something changed that the marks and removed sentences don't show. It may say so needlessly, but never misses one. */
+  layout: boolean;
 }
 
 export interface RenderedBody {
   parts: RenderedPart[];
   /** Sentences from sections that are gone. */
   removed: string[];
+  /** The sections that were there before are in another order. */
+  reordered: boolean;
 }
+
+const NOTHING: Part = { key: null, id: null, tokens: [], raw: "", flow: [] };
 
 /** The body as HTML. Changes are marked against `before`, the earlier version's body, if there is one. */
 export function renderBody(body: string, before: string | null): RenderedBody {
   const old = before === null ? null : split(before);
   const parts = split(body);
+  const gone = (old ?? []).filter((o) => !parts.some((p) => p.key === o.key));
+  const order = (some: Part[], others: Part[]) => some.filter((p) => others.some((o) => o.key === p.key)).map((p) => p.key);
   return {
-    parts: parts.map(({ key, id, tokens, pieces }) => {
-      let marks = 0;
-      const counted = pieces.map((p) => ({ html: p.html, mark: () => (marks++, p.mark()) }));
-      const removed = old ? compare(old.find((p) => p.key === key)?.pieces ?? [], counted) : [];
-      const html = marked.parser(tokens);
-      // A change inside a fold would go unseen.
-      return { id, html: marks ? html.replaceAll("<details>", "<details open>") : html, removed };
+    parts: parts.map((part) => {
+      const was = old?.find((o) => o.key === part.key);
+      const { removed, layout } = old ? compare(was ?? NOTHING, part) : { removed: [], layout: false };
+      // Every fold is open, so that the owner sees what they agree to.
+      const html = marked.parser(part.tokens).replaceAll("<details>", "<details open>");
+      // All of a new section is marked: its layout needs no note.
+      return { id: part.id, html, removed, layout: layout && was !== undefined };
     }),
-    removed: (old ?? []).filter((o) => !parts.some((p) => p.key === o.key)).flatMap((o) => o.pieces.map((p) => p.html)),
+    removed: gone.flatMap((o) => o.flow.flatMap((x) => (typeof x === "string" ? [] : [x.html]))),
+    reordered: old !== null && JSON.stringify(order(old, parts)) !== JSON.stringify(order(parts, old)),
   };
 }

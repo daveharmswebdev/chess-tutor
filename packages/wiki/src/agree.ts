@@ -5,22 +5,19 @@ import { checkPage, contentProblems } from "./check.ts";
 import { Refusal, knownCommit, readDraft, writeOut, type CliEnv } from "./files.ts";
 import { gitRepo } from "./git.ts";
 import { frontMatter, parsePage, type Page } from "./page.ts";
+import { shownSha } from "./shown.ts";
 import { fingerprintSource, pageSources } from "./sources.ts";
 import { statusOf } from "./status.ts";
 import { wordingSha } from "./wording.ts";
 
 type Affirmed = NonNullable<Page["meta"]["affirmed"]>;
 
-export function agree(env: CliEnv, o: { page: string; by: string; at: string; commit: string; wording: string }): void {
+export function agree(env: CliEnv, o: { page: string; by: string; at: string; commit: string; shown: string }): void {
   const { page, file, bytes } = readDraft(env, o.page);
   const source = bytes.toString("utf8");
   if (!Buffer.from(source).equals(bytes)) throw new Refusal(`${page.path}: isn't UTF-8 text`);
   if (!z.iso.date().safeParse(o.at).success) throw new Refusal(`--at ${o.at} isn't a date (YYYY-MM-DD)`);
   if (/\p{Cc}/u.test(o.by)) throw new Refusal("--by: the name must be one line of plain text");
-  const wording = wordingSha(page);
-  if (o.wording !== wording) {
-    throw new Refusal(`${page.path}: the wording on disk is ${wording}, not the ${o.wording} that was shown. Preview it again before agreeing.`);
-  }
 
   const repo = gitRepo(env.root);
   const deps = { repo, issues: env.issues };
@@ -30,6 +27,11 @@ export function agree(env: CliEnv, o: { page: string; by: string; at: string; co
   const problems = new Set([...contentProblems(page, commit, deps), ...contentProblems(page, head, deps)]);
   if (problems.size) throw new Refusal([...problems].join("\n"));
 
+  if (o.shown !== shownSha(page, commit, deps)) {
+    throw new Refusal(`${page.path}: the page or a source changed since it was shown; preview it again`);
+  }
+
+  const wording = wordingSha(page);
   const fingerprints: Record<string, string> = {};
   for (const [key, s] of pageSources(page)) {
     const f = fingerprintSource(s, commit, deps);

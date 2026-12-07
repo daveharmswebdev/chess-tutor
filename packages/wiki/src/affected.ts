@@ -46,7 +46,7 @@ export function affected(env: CliEnv, o: { from: string; promises: string; items
     const why = [...changed.values(), ...itemReasons(page, items), ...ids.filter((id) => page.meta.promises.includes(id)).map((id) => `work on ${id} was merged`)];
     if (!why.length) continue;
     const denial = denied.findLast((d) => d.slug === slug);
-    if (denial && !overtaken(denial, page, changed) && stillApplies(denial, [page], items, to, deps)) {
+    if (denial && !overtaken(denial, page, changed) && !answered(denial, ids) && stillApplies(denial, [page], items, to, deps)) {
       result.skipped.push({ slug, why: denialReason(denial) });
     } else {
       result.update.push({ slug, path, why });
@@ -62,7 +62,7 @@ export function affected(env: CliEnv, o: { from: string; promises: string; items
     if (/^(?:BR|IR)-/.test(promise)) skip(`${promise} is background to the promises, not a promise`);
     else if (requirementText(requirements, promise) === null) skip(`${promise} isn't in ${REQUIREMENTS}`);
     else if (excluded !== undefined) skip(String(excluded));
-    else if (denial && stillApplies(denial, pages, items, to, deps)) skip(denialReason(denial));
+    else if (denial && !answered(denial, ids) && stillApplies(denial, pages, items, to, deps)) skip(denialReason(denial));
     else result.create.push({ promise, why: `work on ${promise} was merged and no page covers it` });
   }
   env.log(JSON.stringify(result, null, 2));
@@ -92,4 +92,9 @@ function itemReasons(page: Page, items: Set<number>): string[] {
 function overtaken(denial: Denial, page: Page, changed: Map<string, string>): boolean {
   const agreedAt = page.meta.affirmed?.at;
   return (agreedAt !== undefined && agreedAt > denial.at) || [...changed.keys()].some((key) => !Object.hasOwn(denial.fingerprints, key));
+}
+
+/** The product broke its promise, and work on that promise has been merged since. The fix may be in no source at all. */
+function answered(denial: Denial, promises: string[]): boolean {
+  return denial.cause === "product" && denial.promises.some((id) => promises.includes(id));
 }
