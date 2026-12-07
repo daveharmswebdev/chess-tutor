@@ -8,13 +8,17 @@ import { wordingSha } from "./wording.ts";
 
 /** Every problem with a page, each naming the page and the claim, section or source. */
 export function checkPage(page: Page, commit: string, deps: Deps): string[] {
+  return [...contentProblems(page, commit, deps), ...agreement(page).map((p) => `${page.path}: ${p}`)];
+}
+
+/** Every problem but the ones about the owner's agreement: what must be right before they can agree. */
+export function contentProblems(page: Page, commit: string, deps: Deps): string[] {
   return [
     ...shape(page),
     ...scanBody(page.body).problems,
     ...evidence(page),
     ...promises(page, commit, deps),
     ...sources(page, commit, deps),
-    ...agreement(page),
   ].map((p) => `${page.path}: ${p}`);
 }
 

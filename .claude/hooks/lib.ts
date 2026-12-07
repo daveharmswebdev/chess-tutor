@@ -133,6 +133,7 @@ export function validateReturn(data: unknown, agentType: string | null, ownershi
     files_changed?: string[];
     head_sha?: string | null;
     tests_run?: { phase: string; result: string }[];
+    wiki_pages?: { path: string }[];
     findings: { owner: string }[];
   };
 
@@ -153,6 +154,11 @@ export function validateReturn(data: unknown, agentType: string | null, ownershi
       (r.files_changed ?? []).forEach((f, i) => {
         if (!ownsPath(def.owns, f)) errors.push(`/files_changed/${i}: '${f}' is outside ${r.agent}'s ownership`);
       });
+      const listed = new Set((r.wiki_pages ?? []).map((p) => p.path));
+      for (const f of r.files_changed ?? []) {
+        const page = /^docs\/wiki\/(?!(?:README|index)\.md$)[^/]+\.md$/.test(f);
+        if (page && !listed.has(f)) errors.push(`/wiki_pages: '${f}' changed, so list it with the sources it rests on`);
+      }
       const gate = (r.tests_run ?? []).filter((t) => t.phase === "gate");
       if (!gate.length) errors.push("/tests_run: an implementation success needs at least one phase 'gate' check");
       if (gate.some((t) => t.result === "fail")) errors.push("/tests_run: a 'gate' check failed, so this is not a success");

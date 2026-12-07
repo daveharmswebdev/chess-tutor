@@ -146,7 +146,9 @@ ${JSON.stringify(example, null, 2)}
 Allowed values (exact spelling):
 - tests_run[].phase: ${enumOf(testsRun.items.properties.phase?.enum)}; tests_run[].result: ${enumOf(testsRun.items.properties.result?.enum)}. Each entry has exactly command, phase, result, summary.
 - findings[].severity: ${enumOf(schema.$defs.finding.properties.severity?.enum)}; findings[].owner: ${enumOf(owners)}. Each finding needs severity, owner, summary, evidence; file and line are optional.
-- On failure instead: status "failure", failure_type ${enumOf(schema.properties.failure_type?.enum)}, plus retryable, attempted, alternatives, findings (and no head_sha/files_changed/tests_run requirement).`;
+- On failure instead: status "failure", failure_type ${enumOf(schema.properties.failure_type?.enum)}, plus retryable, attempted, alternatives, findings (and no head_sha/files_changed/tests_run requirement).${
+    b.agent === "wiki-agent" ? '\n- If you changed a wiki page, add "wiki_pages": [{ "path": "docs/wiki/<slug>.md", "sources": ["<source key>"] }], one entry per page.' : ""
+  }`;
 }
 
 export function renderBrief(b: Brief, sha256: string, ownership: Ownership = loadOwnership()): string {

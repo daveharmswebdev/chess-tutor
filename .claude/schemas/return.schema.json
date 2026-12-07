@@ -60,6 +60,19 @@
       "items": { "$ref": "#/$defs/finding" },
       "description": "Defects found. For reviewer this is the deliverable. Implementation spokes report defects outside their scope here instead of fixing them."
     },
+    "wiki_pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sources"],
+        "properties": {
+          "path": { "type": "string", "pattern": "^docs/wiki/[^/]+\\.md$" },
+          "sources": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The keys of the sources the page rests on, e.g. requirement:FR-3. [] only for a page you deleted." }
+        }
+      },
+      "description": "Wiki pages drafted or updated (#128). Required when files_changed holds a page in docs/wiki (README.md and index.md aren't pages)."
+    },
     "failure_type": {
       "enum": ["blocked-by-missing-input", "brief-contradiction", "out-of-scope-required", "tool-or-environment-failure", "could-not-make-tests-pass"],
       "description": "Why the job could not be done. (malformed-return is assigned only by the coordinator.)"

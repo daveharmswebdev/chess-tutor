@@ -3,8 +3,8 @@ import { parseDocument } from "yaml";
 import { z } from "zod";
 import { scanBody, type Heading } from "./body.ts";
 
-const text = z.string().trim().min(1, "must not be blank");
-const requirementId = z.string().regex(/^(?:FR|NFR|BR|IR)-\d+$/, "must be a requirement ID such as FR-3");
+export const text = z.string().trim().min(1, "must not be blank");
+export const requirementId = z.string().regex(/^(?:FR|NFR|BR|IR)-\d+$/, "must be a requirement ID such as FR-3");
 const sectionId = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "must be lowercase letters, digits and hyphens");
 const itemNumber = z
   .string()
@@ -74,6 +74,12 @@ export interface Page {
 export type ParseResult = { ok: true; page: Page } | { ok: false; problems: string[] };
 
 const FRONT_MATTER = /^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+
+/** The YAML between the --- lines, and where it starts in the page's text. */
+export function frontMatter(source: string): { start: number; text: string } | null {
+  const m = FRONT_MATTER.exec(source);
+  return m && { start: source.indexOf("\n") + 1, text: m[1]! };
+}
 
 export function parsePage(path: string, source: string): ParseResult {
   const bad = (...problems: string[]): ParseResult => ({ ok: false, problems: problems.map((p) => `${path}: ${p}`) });
