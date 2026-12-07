@@ -1,3 +1,5 @@
 # Our promises
 
-The list of promises is empty for now. Each page is added here when the owner agrees to it.
+Each page is added here when the owner agrees to it.
+
+- [A game survives a refresh, a restart or an update](game-survival.md)
