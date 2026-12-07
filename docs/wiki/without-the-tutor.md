@@ -24,6 +24,20 @@ sections:
       - { kind: file, path: apps/server/src/coaching.ts }
       - { kind: file, path: apps/server/test/tutor.test.ts }
       - { kind: file, path: apps/server/test/budget.test.ts }
+affirmed:
+  by: "The owner"
+  at: "2026-12-07"
+  commit: "0004756f294e8df504883c8f9663f8c8ffee337d"
+  wording: "52e325a3"
+  fingerprints:
+    "requirement:NFR-9": "7bc85344"
+    "file:apps/server/src/coaching.ts": "65976cea099d8df5294c621fb79bac0d83bb1912"
+    "file:apps/web/test/tutor-panel.test.ts": "8f69105aa936b653cc00849c65caabe7274ed4f8"
+    "pr:137": "MERGED"
+    "pr:139": "MERGED"
+    "file:apps/server/test/tutor.test.ts": "fed862cf2e0115ece7417066f478d182af22540f"
+    "file:apps/server/test/budget.test.ts": "f54aef53a69193fa1ed14ec1dfc0bb7a26348bb2"
+    "file:packages/tutor/test/errors-spend.test.ts": "496a96f92d21a980405b47cc132905721a5a2039"
 ---
 # When the tutor can't answer, the game goes on: kept
 
