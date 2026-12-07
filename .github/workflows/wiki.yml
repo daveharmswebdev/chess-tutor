@@ -3,7 +3,8 @@ name: Wiki
 # ADR-008 (#127): every page in docs/wiki has evidence, sources that exist and the owner's agreement.
 # On each push to main it also keeps the wiki bundle (every page plus its status) as the artifact
 # wiki-bundle-<sha>, which the dashboard fetches by commit. Separate from ci.yml, which cancels
-# older runs on main: each commit the dashboard is told about needs its bundle.
+# older runs on main: a later push must not cost a commit its bundle. If the check fails, there is
+# no bundle on purpose: the dashboard copies pages without filtering, so it keeps the last good one.
 on:
   push:
     branches: [main]
