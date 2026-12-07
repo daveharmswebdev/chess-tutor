@@ -181,7 +181,7 @@ The reply is a schema-checked JSON object, so streaming raw tokens to the UI wou
 
 - `UsageLedger` records `usage` from every response (input, output, cache creation, cache read), along with the model ID and the game ID, and prices it from `config/models.json`.
 - The ledger is stored in SQLite (IR-7), one row per tutor ask and per bot failure, so it survives restarts. `GET /ops/daily-stats` (FR-29, #60) rolls it up per UTC day, player and demo apart; its response shape is `DailyStats` in `packages/chess-core/src/api.ts`, versioned as a contract with the dashboard repo. `BudgetGuard` (#9) reads the same rows.
-- `BudgetGuard` checks the month-to-date total before every tutor call. Once it reaches $25, coaching pauses and games carry on (NFR-9). The Console's $30 limit is the backstop; if the API rejects a call over money (`spend_limit`), the page says so and the game carries on, but coaching stays on, so the next key moment or Hint tries again. The page shows the cost of the game and the month (`GameView.spend`).
+- `BudgetGuard` checks the month-to-date total before every tutor call. Once it reaches $20 (`config/tutor.json` `budget.monthlySoftCapUsd`), coaching pauses and games carry on (NFR-9). The Console's $30 limit is the backstop, as two workspace limits: $20 for the live app and $10 for CI's evals; if the API rejects a call over money (`spend_limit`), the page says so and the game carries on, but coaching stays on, so the next key moment or Hint tries again. The page shows the cost of the game and the month (`GameView.spend`).
 - Errors are caught as typed SDK errors. A 429 pauses coaching for that moment. A 529 or 5xx shows "tutor unavailable." The SDK's default `maxRetries: 2` is the only retry layer.
 
 ### 3.9 Persistence, covering IR-7

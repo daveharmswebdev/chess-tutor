@@ -14,5 +14,5 @@
     }
   },
   "tutor": { "effort": "medium", "maxToolRounds": 5, "attemptToleranceCp": 50 },
-  "budget": { "monthlySoftCapUsd": 25 }
+  "budget": { "monthlySoftCapUsd": 20 }
 }

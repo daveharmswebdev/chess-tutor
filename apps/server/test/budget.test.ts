@@ -828,7 +828,7 @@ describe("when there is something else to say, or no guard", () => {
   it("the server's default cap and prices come from config", async () => {
     const store = createSqliteGameStore(":memory:");
     const model = "claude-sonnet-5-5"; // $2 per million input tokens in config/models.json
-    store.recordUsage(spendRow(12.5, { model }));
+    store.recordUsage(spendRow(10, { model })); // the $20 in config/tutor.json
     const { app, games } = buildServer({
       bot: createFakeBot(),
       store,
@@ -836,7 +836,7 @@ describe("when there is something else to say, or no guard", () => {
       logger: false,
       coaching: { analyzer: createFakeAnalyzer(), tutor: createFakeTutor(), model },
     });
-    expect(games.create("w").tutor).toMatchObject(PAUSED);
+    expect(games.create("w").tutor).toMatchObject({ available: false, reason: REASON.replace("$25", "$20") });
     await app.close();
     store.close();
   });
@@ -844,7 +844,7 @@ describe("when there is something else to say, or no guard", () => {
 
 describe("loadMonthlyCapUsd", () => {
   it("reads config/tutor.json budget.monthlySoftCapUsd", () => {
-    expect(loadMonthlyCapUsd()).toBe(25);
+    expect(loadMonthlyCapUsd()).toBe(20);
   });
 
   const bad = ["0", "-1", '"25"', "null", "1e999"].map((v) => `{"budget":{"monthlySoftCapUsd":${v}}}`);
