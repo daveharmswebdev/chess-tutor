@@ -114,7 +114,7 @@ Sources:
 Commands:
 
 - `pnpm wiki:check` checks the pages in this folder, saved but not necessarily committed, against sources at the latest commit. On a draft, expect "not agreed" or, for an updated page, "wording changed" and problems about what the `affirmed` record covers; fix everything else. It also checks `denied.json`.
-- `pnpm wiki:bundle --out <file>` writes every page at the latest commit, with its status, for the website. It writes nothing if a page can't be read or GitHub can't be reached for an issue or PR.
+- `pnpm wiki:bundle --out <file>` writes every page at the latest commit, with its status and each section's sources, for the website. It writes nothing if a page can't be read or GitHub can't be reached for an issue or PR.
 
 Commands for the review. A wrong or missing option prints how to use the command (exit code 2); any other failure says why and writes nothing (exit code 1). The JSON is all there is on standard output.
 

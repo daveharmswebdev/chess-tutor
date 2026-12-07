@@ -80,12 +80,52 @@ describe("bundle", () => {
       changed: [],
       freshness: `Current as of ${head.slice(0, 7)}, affirmed 6 Dec 2026 by Test Owner`,
       affirmed: { by: "Test Owner", at: "2026-12-06", commit: base, wording: expect.stringMatching(/^[0-9a-f]{8}$/), fingerprints: { "file:a.txt": blob } },
+      sections: { strength: ["file:a.txt"] },
       markdown: good.slice(good.indexOf("# The bot")),
     });
 
     const first = readFileSync(join(t.root, "b.json"), "utf8");
     run(t.root, ["bundle", "--out", "b.json"]);
     expect(readFileSync(join(t.root, "b.json"), "utf8")).toBe(first);
+  });
+
+  it.each([
+    ["not-agreed", null],
+    ["out-of-date", { fingerprints: { "file:a.txt": "old" } }],
+  ])("lists each section's sources, each once, in the page's order (%s)", (status, affirmed) => {
+    const t = tempRepo();
+    const sections = [
+      "sections:",
+      "  zebra:",
+      "    sources:",
+      "      - { kind: issue, number: 9 }",
+      "      - { kind: file, path: c.json, pointer: x.y }",
+      "      - { kind: issue, number: 9 }",
+      "      - { kind: file, path: a.txt }",
+      "  none:",
+      "    sources: []",
+      "  blank:",
+      "  apple:",
+      "    sources: [{ kind: file, path: a.txt }, { kind: requirement, id: FR-3 }]",
+      "",
+    ].join("\n");
+    const text = stamp(pageText({ affirmed }).replace("sections:\n", sections));
+    t.commit("2026-12-01", { "a.txt": "1", "docs/wiki/one.md": text });
+
+    expect(run(t.root, ["bundle", "--out", "b.json"], () => ({ result: "found", state: "OPEN", changedOn: null })).code).toBe(0);
+    const b = read(join(t.root, "b.json"));
+    expect(b.schema_version).toBe(1);
+    expect(b.pages[0]!.status).toBe(status);
+    // As text, because toEqual ignores the order of an object's keys.
+    expect(JSON.stringify(b.pages[0]!.sections)).toBe(
+      JSON.stringify({
+        zebra: ["issue:9", "file:c.json#x.y", "file:a.txt"],
+        none: [],
+        blank: [],
+        apple: ["file:a.txt", "requirement:FR-3"],
+        strength: ["file:a.txt"],
+      }),
+    );
   });
 
   it("writes nothing when a page can't be read", () => {
