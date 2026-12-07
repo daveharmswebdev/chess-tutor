@@ -36,22 +36,21 @@ sections:
 affirmed:
   by: "The owner"
   at: "2026-12-07"
-  commit: "0004756f294e8df504883c8f9663f8c8ffee337d"
-  wording: "60dc4a85"
+  commit: "50dc09dd749bcf547cb88be930c9b7b8b8253888"
+  wording: "950fe509"
   fingerprints:
     "requirement:NFR-4": "229f64d8"
     "requirement:NFR-5": "303aed3f"
     "requirement:BR-4": "a1116183"
-    "file:config/tutor.json#budget.monthlySoftCapUsd": "b7a56873"
-    "file:apps/server/test/budget.test.ts": "f54aef53a69193fa1ed14ec1dfc0bb7a26348bb2"
+    "file:config/tutor.json#budget.monthlySoftCapUsd": "f5ca38f7"
+    "file:apps/server/test/budget.test.ts": "f474335eab0746d1d7101ffb169b7e10da353d53"
     "file:apps/web/test/tutor-spend.test.ts": "d34189bffb036b6995a04cae1568116b0df14f07"
     "pr:137": "MERGED"
     "pr:139": "MERGED"
+    "pr:141": "MERGED"
     "file:.github/workflows/evals.yml": "2befd14e90c0c0d403449c3ffcfc1d79bc3ce78f"
     "file:packages/tutor/src/session.ts": "da379ec7eda1c1ca21f882e1e75d445c0c6a4854"
     "file:config/models.json#pricingPerMTok": "2a5375be"
-    "issue:9": "CLOSED"
-    "issue:90": "CLOSED"
     "file:apps/server/src/budget.ts": "5fe26d74e8158296d8e805b829e92139759014b4"
 ---
 # The tutor's cost is counted, shown and kept to a monthly budget: at risk
