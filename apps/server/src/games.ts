@@ -19,6 +19,7 @@ import {
   type TutorNote,
 } from "@chess-tutor/chess-core";
 import type { TutorEngine, TutorOutcome, TutorRequest, TutorSession, TutorUsage } from "@chess-tutor/tutor";
+import { createBudgetGuard, type BudgetSettings } from "./budget.ts";
 import {
   AUTH_REASON,
   bestMoveOf,
@@ -137,6 +138,11 @@ export interface GameManagerOptions {
    */
   ledger?: UsageLedger;
   /**
+   * The monthly budget guard (#9, NFR-4): with a ledger, coaching is paused while this UTC month's
+   * spend in it is at or over the cap. Without this or without a ledger there is no guard.
+   */
+  budget?: BudgetSettings;
+  /**
    * The stored ops events (#82, FR-31). The manager records explorer.unreachable there: at most
    * once per game, when a bot move falls back to the engine because the explorer was unavailable
    * or its lookup failed. Without it nothing is recorded. A failed write is logged and the game goes on.
@@ -178,7 +184,10 @@ export interface GameManager {
   /** Restarts the bot on the current position after a bot failure (#23). */
   botRetry(id: string): GameView;
   resign(id: string): GameView;
-  /** Asks the tutor for a hint on the current position (FR-12); the reply arrives as events. */
+  /**
+   * Asks the tutor for a hint on the current position (FR-12); the reply arrives as events.
+   * GameError 503 with GameView.tutor.reason while coaching is off or paused (NFR-9, NFR-4).
+   */
   hint(id: string): void;
   /** "Show me": the held answer of the open question, with no Claude call. Closes the question. */
   reveal(id: string): TutorReveal;
@@ -538,8 +547,15 @@ function movesFromPgn(pgn: string, playerColor: Color): { uci: string; by: "play
  * the bot's "error" again (emitState; snapshot, for a new event stream).
  *
  * Takebacks keep a reachable question (that is how the player gets back to attemptFen).
- * Detection and grading for a taken-back move are dropped. Coaching turned off (no key, no prompt, an "auth" outcome) skips analysis
- * entirely; the game works the same.
+ * Detection and grading for a taken-back move are dropped.
+ *
+ * Coaching off or paused: turned off for the process (no key, no prompt, an "auth" outcome), or
+ * paused because the UTC month's Claude spend has reached the cap (#9, NFR-4, budget.ts; off wins
+ * as the reason). Either way key-moment detection is skipped entirely, no ask starts (Hint is
+ * 503, a saved ask is not started again after a restart), and the game works the same. An open
+ * question still works: "Show me", grading and notes make no Claude call. The pause is computed
+ * at each check, so it ends with the month. The ask that reaches the cap, and any other already
+ * running, finishes as usual; after its events every playing game gets one "state" showing the pause.
  */
 export function createGameManager(opts: GameManagerOptions): GameManager {
   const { bot, store, coaching } = opts;
@@ -557,7 +573,7 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
   const thresholds: KeyMomentThresholds | null = coaching ? (coaching.thresholds ?? loadKeyMomentThresholds()) : null;
   const toleranceCp = coaching ? (coaching.attemptToleranceCp ?? loadAttemptToleranceCp()) : 0;
   const repertoire = coaching?.repertoire ?? null;
-  /** Process-wide: set when coaching is off, or turned off by an "auth" outcome. */
+  /** Process-wide and permanent: set when coaching is off, or turned off by an "auth" outcome. */
   let offReason: string | null = !coaching
     ? NOT_CONFIGURED_REASON
     : coaching.tutor
@@ -566,12 +582,24 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
   let nextMoveId = 0;
   let nextAskToken = 0;
 
-  const coachingOn = () => offReason === null && !!coaching?.tutor;
+  const budget =
+    ledger && opts.budget ? createBudgetGuard({ ...opts.budget, ledger, log, onLatePause: announcePause }) : null;
+
+  /** Why no ask may start now: off for good, else paused by the month's budget (#9); null when coaching is on. */
+  const uncoachedReason = (): string | null => offReason ?? budget?.pauseReason(now()) ?? null;
+  const coachingOn = () => uncoachedReason() === null;
+
+  /** The budget has just run out (#9): every page in a game shows it without a refresh. */
+  function announcePause(): void {
+    if (closed) return;
+    for (const g of [...games.values()]) if (g.status === "playing") emitState(g);
+  }
 
   function tutorStatus(g: Game): TutorStatus {
+    const reason = uncoachedReason();
     return {
-      available: coachingOn(),
-      reason: offReason,
+      available: reason === null,
+      reason,
       thinking: g.ask !== null,
       question: g.question ? copyQuestion(g.question.view) : g.shown ? copyQuestion(g.shown.question) : null,
       // Only a reveal already shown (#47); a held one stays on the server (architecture §3.5).
@@ -858,7 +886,7 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
         log.info({ gameId: g.id, kind: ask.kind }, "tutor ask started again after a restart");
         startAsk(g, ask.kind, ask.request, ask.attemptFen);
       } else {
-        log.info({ gameId: g.id, kind: ask.kind }, "tutor ask not started again: coaching is off or its position is gone");
+        log.info({ gameId: g.id, kind: ask.kind }, "tutor ask not started again: coaching is off or paused, or its position is gone");
       }
     }
     if (coachingOn()) {
@@ -956,16 +984,18 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
 
   /**
    * One usage ledger row (FR-29, NFR-5): counts and categories only, no text (NFR-15). A write
-   * failure (or a store already closed at shutdown) is logged and never breaks the game.
+   * failure (or a store already closed at shutdown) is logged and never breaks the game; the row
+   * still counts for the month's budget. Returns true when this row used the budget up (#9).
    */
   function recordUsage(
     g: Game,
     e: { kind: string; ok: boolean; reason: string | null; ms: number; usage: TutorUsage | null; model?: string | null },
-  ): void {
-    if (!ledger) return;
+  ): boolean {
+    if (!ledger) return false;
     const u = e.usage;
+    const at = now();
     const row: UsageEvent = {
-      at: now().toISOString(),
+      at: at.toISOString(),
       gameId: g.id,
       source: g.source,
       kind: e.kind,
@@ -979,11 +1009,15 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       cacheCreationInputTokens: u?.cacheCreationInputTokens ?? 0,
       model: e.model ?? null,
     };
+    budget?.sync(at);
+    let written = true;
     try {
       ledger.recordUsage(row);
     } catch (err) {
+      written = false;
       log.warn({ gameId: g.id, kind: e.kind, err }, "could not record usage");
     }
+    return budget?.add(row, written) ?? false;
   }
 
   /**
@@ -1268,7 +1302,12 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
   }
 
   function scheduleDetection(g: Game, m: MovePlayed, opts: { ask: boolean }): void {
-    if (closed || !coachingOn()) return;
+    if (closed) return;
+    if (!coachingOn()) {
+      // The budget's late read can pause coaching between awaitDetection() and here (#9).
+      if (detectionDone(g, m)) save(g);
+      return;
+    }
     const botTurn = afterBot(g);
     const p = g.detecting
       .then(() => botTurn)
@@ -1404,7 +1443,13 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
     // A validated reply that arrives after a cancel stays ok.
     const cancelled = !outcome.ok && (signal?.aborted === true || g.ask?.token !== token);
     const reason = outcome.ok ? null : cancelled ? CANCELLED_REASON : outcome.reason;
-    recordUsage(g, { kind, ok: outcome.ok, reason, ms: outcome.ms, usage: outcome.usage, model: coaching?.model ?? null });
+    const budgetUsedUp = recordUsage(g, { kind, ok: outcome.ok, reason, ms: outcome.ms, usage: outcome.usage, model: coaching?.model ?? null });
+    showOutcome(g, token, kind, attemptFen, outcome, meta);
+    if (budgetUsedUp) announcePause(); // after the outcome's own events (#9)
+  }
+
+  /** The outcome's events: one tutor_reply or tutor_failed, or none when the reply is dropped. */
+  function showOutcome(g: Game, token: number, kind: TutorKind, attemptFen: string, outcome: TutorOutcome, meta: object): void {
     if (g.ask?.token !== token) {
       log.info(meta, "tutor reply dropped: the question was replaced");
       return;
@@ -1703,7 +1748,8 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
 
     hint(id) {
       const g = find(id);
-      if (!coachingOn()) throw new GameError(503, offReason ?? NOT_CONFIGURED_REASON);
+      const uncoached = uncoachedReason();
+      if (uncoached !== null) throw new GameError(503, uncoached);
       requirePlaying(g);
       if (g.ask) throw new GameError(409, "the tutor is already working");
       if (g.botThinking || g.chess.turn() !== g.playerColor) throw new GameError(409, "it is not the player's turn");
