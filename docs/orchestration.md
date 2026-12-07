@@ -119,8 +119,8 @@ with none, it says so in one line and asks nothing.
    page changed and the sources it rests on (`wiki_pages`); the hooks require it.
 3. **The owner sees each page** as the business will read it, with changed sentences marked and their
    sources (`pnpm wiki:preview`, published as a private artifact).
-4. **The owner decides.** *Agree* records the agreement against the exact wording shown
-   (`pnpm wiki:agree`). *Amend* sends it back for another draft. *Deny* records the reason in
+4. **The owner decides.** *Agree* records the agreement against the exact page and sources
+   shown (`pnpm wiki:agree`). *Amend* sends it back for another draft. *Deny* records the reason in
    `docs/wiki/denied.json` (`pnpm wiki:deny`), so it isn't proposed again until a source changes; if
    the product broke its promise, `/triage` files a bug.
 5. **Agreed pages merge** as one PR. With no answer, nothing merges.

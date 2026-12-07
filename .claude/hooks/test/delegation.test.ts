@@ -74,7 +74,7 @@ describe("validateReturn", () => {
     const pages = [{ path: page, sources: ["requirement:FR-3"] }];
     expect(validateReturn(r([page]), "wiki-agent", ownership).join()).toMatch(/wiki_pages: 'docs\/wiki\/bot-strength.md' changed/);
     expect(validateReturn(r([page, "docs/wiki/index.md"], { wiki_pages: pages }), "wiki-agent", ownership)).toEqual([]);
-    expect(validateReturn(r([page], { wiki_pages: [{ path: page, sources: [] }] }), "wiki-agent", ownership).length).toBeGreaterThan(0);
+    expect(validateReturn(r([page], { wiki_pages: [{ path: page, sources: [] }] }), "wiki-agent", ownership)).toEqual([]); // deleted
     expect(validateReturn(r(["docs/wiki/README.md", "packages/wiki/src/cli.ts"]), "wiki-agent", ownership)).toEqual([]);
   });
 

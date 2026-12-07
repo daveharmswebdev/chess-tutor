@@ -28,7 +28,8 @@ gaps judged not worth filing (and why), and the spokes in flight. It lives at
 
 - **Read it first** whenever it exists, at the start and straight after any compaction.
   A gap under **Not filed** stays unfiled unless there's new evidence.
-- Record `main-at-start <sha>` (`origin/main`) under a new cycle's header: step 7 starts there.
+- Record `main-at-start <sha>` (`origin/main`) under a new cycle's header: step 7 starts there if no wiki
+  review has been recorded yet.
 - A new `/cycle` appends `# Cycle <date> — args <max-parallel> <rounds>`, plus
   `focus #a #b` when focus issues were given. After a compaction, the focus list comes
   from this header.
@@ -124,8 +125,8 @@ step 1 (orient again). Stop when any of these is true, and say which one fired:
 
 ## 7. The wiki, last
 
-When the cycle stops and any of its work has merged, run `/wiki <main-at-start>` before the
-final report. It shows the owner each wiki page this cycle's merges affected, to agree, amend
+When the cycle stops and any of its work has merged, run `/wiki` before the final
+report. It starts where the last finished review left off, so skipping it once loses nothing. It shows the owner each wiki page this cycle's merges affected, to agree, amend
 or deny (ADR-008). It asks nothing when no page is affected. Skip it when `main` is red. Add its
 line to the report.
 
