@@ -65,7 +65,8 @@ test("a capture shows the captured piece on the capturing side", async ({ page }
       }
       return;
     }
-    await expect(status).not.toHaveText("Your move.");
+    // Not the "Bot is thinking..." status: on a slow machine the bot can reply before we look.
+    await expect(board).not.toHaveAttribute("data-fen", fen);
   }
   throw new Error(`no capture became available in ${MAX_TURNS} turns`);
 });

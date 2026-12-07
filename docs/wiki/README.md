@@ -1,0 +1,109 @@
+# How the wiki works
+
+The wiki says what Chess Tutor promises and whether each promise is kept. There is one page per promise, in plain words, with the evidence below. The reasons behind the design are in [ADR-008](../adr/008-living-wiki.md).
+
+## Who writes and who agrees
+
+- **The wiki agent drafts.** It writes and updates pages from their sources.
+- **The owner agrees.** A draft stays on a branch until the owner agrees to it, so every page on `main` is one the owner agreed to. The agent never writes that agreement itself.
+- **Code checks.** `pnpm wiki:check` fails if a claim has no evidence, a source doesn't exist or the owner hasn't agreed to the page as it's now worded.
+
+## How we know a page is still true
+
+Every section names its sources: a requirement, a file, an issue and so on. When the owner agrees, the page records a fingerprint of each one, a short code that changes when the source does, and one of the page's own wording. Code then compares those with the page and its sources today and shows one of these under the headline:
+
+| The reader sees | It means |
+|---|---|
+| Current as of e4baa08, affirmed 6 Dec 2026 by the owner | The page's wording and its sources are as they were when the owner agreed. |
+| Out of date: FR-3 changed on 9 Dec 2026 | A source changed, or was added to or dropped from the page, or the page's own wording changed. The page stays up, marked, until the owner agrees again. The date is left out when the history doesn't show it. |
+| Not agreed yet | A draft. These don't reach `main`. |
+
+Web pages outside this project aren't re-visited yet. A change to one is noticed only when someone records its new fingerprint; the date shown is the day it was retrieved.
+
+The line is worked out each time and never stored in the page. A changed source doesn't block a merge. Changed wording, or an added or dropped source, does: the owner has to agree first.
+
+## What a page looks like
+
+A page is a file in this folder, such as `bot-strength.md`. (`README.md` and `index.md` are not pages.) This example is made up:
+
+```md
+---
+title: The shop opens at nine
+promises: [FR-99]
+state: kept
+claims:
+  - { text: The shop opens at nine every day, evidence: opening }
+  - { text: Holiday hours are still undecided, evidence: holidays }
+sections:
+  opening:
+    sources:
+      - { kind: requirement, id: FR-99 }
+      - { kind: file, path: config/shop.json, pointer: hours.opens }
+  holidays:
+    sources:
+      - { kind: issue, number: 999 }
+affirmed:
+  by: The owner
+  at: 2026-12-06
+  commit: e4baa08
+  wording: 106cba49
+  fingerprints:
+    "requirement:FR-99": 0a1b2c3d
+    "file:config/shop.json#hours.opens": 4e5f6a7b
+    "issue:999": OPEN
+---
+# The shop opens at nine: kept
+
+The shop opens at nine every day. Holiday hours are still undecided.
+
+## The shop opens at nine every day
+<!-- section: opening -->
+
+The opening time is set to 09:00.
+
+## Holiday hours are still undecided
+<!-- section: holidays -->
+
+The question is open in issue 999.
+```
+
+**The words.** The headline gives the promise and whether it's kept. The first paragraph is for someone who reads nothing else: what we promised, whether it's kept, the one caveat, what's open. Below it, one section per claim, headed by that claim, word for word. Every section says something; a heading alone isn't evidence.
+
+## For whoever drafts a page
+
+The block between the `---` lines:
+
+| Field | What goes there |
+|---|---|
+| `title` | The promise in plain words |
+| `promises` | The requirement IDs it's about; `[]` if none. Each must also be a `requirement` source in some section, so that rewording the promise marks the page out of date. |
+| `state` | `kept`, `at-risk` or `not-yet` |
+| `claims` | Each claim in the first paragraph, and the id of the section that backs it. No two claims share a section. |
+| `sections` | Each section's id (lowercase letters, digits, hyphens) and at least one source |
+| `affirmed` | The owner's agreement: who, when, the commit it was checked against, `wording` (the fingerprint of the title, promises, state, claims and body; `wordingSha` in `packages/wiki` computes it), and `fingerprints`, one for each source on the page and no others. Leave `affirmed` out of a new draft. When you update an agreed page, leave the old record as it is. |
+
+The text below it follows a few strict rules, so that nothing on the page escapes the checks:
+
+- **Headings.** One `#` headline, then one `##` heading per claim, matching the claim's text (spacing and a final full stop aside). Start them at the very beginning of the line; don't underline text with `---` or `===` instead. `###` headings are free to use.
+- **Section ids.** Every `##` heading needs its section id on the very next line, as `<!-- section: id -->`. Readers don't see it. No other comments.
+- **Code blocks.** Start the fence at the beginning of the line, and close it.
+- **Folded detail.** Use `<details>` and `<summary>` inside a section, with a blank line after the tags and no `##` heading inside. Don't start a line with any other HTML.
+- **Freshness.** Don't start a line with "Current as of", "Out of date:" or "Not agreed yet". Code writes that line.
+- **Place.** Pages sit directly in this folder, not in a subfolder.
+
+Sources:
+
+| Kind | Fields | Key under `fingerprints` | Fingerprint |
+|---|---|---|---|
+| `requirement` | `id` (FR, NFR, BR or IR) | `requirement:FR-3` | Of the requirement's text; for FRs and NFRs, the same as the glossary's `text_sha` |
+| `glossary` | `id` (a requirement ID or an event code) | `glossary:FR-3` | Of the glossary entry |
+| `file` | `path` | `file:docs/architecture.md` | The file's git blob sha |
+| `file`, one JSON value | `path`, `pointer` (dotted) | `file:config/shop.json#hours.opens` | Of that value only |
+| `issue` | `number` | `issue:44` | `OPEN` or `CLOSED` |
+| `pr` | `number` | `pr:89` | `OPEN`, `CLOSED` or `MERGED` |
+| `external` | `url`, `retrieved` (YYYY-MM-DD), `fingerprint` | `external:https://…` | The recorded one |
+
+Commands:
+
+- `pnpm wiki:check` checks the pages in this folder, saved but not necessarily committed, against sources at the latest commit. On a draft, expect "not agreed" or, for an updated page, "wording changed" and problems about what the `affirmed` record covers; fix everything else.
+- `pnpm wiki:bundle --out <file>` writes every page at the latest commit, with its status, for the website. It writes nothing if a page can't be read or GitHub can't be reached for an issue or PR.
