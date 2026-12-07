@@ -5,13 +5,26 @@ import { dirname, join } from "node:path";
 import { onTestFinished } from "vitest";
 import { parsePage, type Page } from "../src/page.ts";
 import type { Deps, IssueResolver } from "../src/types.ts";
+import { wordingSha } from "../src/wording.ts";
 
 export const PATH = "docs/wiki/strength.md";
 
-export function page(text: string): Page {
+function parse(text: string): Page {
   const r = parsePage(PATH, text);
   if (!r.ok) throw new Error(r.problems.join("\n"));
   return r.page;
+}
+
+const UNSTAMPED = "wording: 00000000";
+
+/** Agrees to the wording as it stands. A later edit to the text is then a change since the agreement. */
+export function stamp(text: string): string {
+  return text.includes(UNSTAMPED) ? text.replace(UNSTAMPED, `wording: "${wordingSha(parse(text))}"`) : text;
+}
+
+/** A parsed page, agreed as it stands unless `text` was already stamped. */
+export function page(text: string): Page {
+  return parse(stamp(text));
 }
 
 interface PageOptions {
@@ -30,6 +43,7 @@ export function pageText(o: PageOptions = {}): string {
         "  by: Test Owner",
         "  at: 2026-12-06",
         `  commit: ${a.commit ?? "e4baa08"}`,
+        `  ${UNSTAMPED}`,
         "  fingerprints:" + (Object.keys(a.fingerprints).length ? "" : " {}"),
         ...Object.entries(a.fingerprints).map(([k, v]) => `    ${JSON.stringify(k)}: ${v}`),
       ]

@@ -19,7 +19,7 @@ describe("claims and sections", () => {
   it("passes a good page", () => expect(check(pageText())).toEqual([]));
 
   it("a claim whose evidence has no section in the front matter", () =>
-    one(check(pageText().replace(SECTION, "  {}\n").replace("sections:\n  {}", "sections: {}")), /claim "It plays at your strength".*"strength".*front matter/));
+    one(check(pageText({ affirmed: { fingerprints: {} } }).replace(`sections:\n${SECTION}`, "sections: {}\n")), /claim "It plays at your strength".*"strength".*front matter/));
 
   it("a claim whose evidence id is an inherited property name", () =>
     expect(check(pageText().replace("evidence: strength", "evidence: constructor")).join("\n")).toMatch(/"constructor".*front matter/));
@@ -38,7 +38,7 @@ describe("claims and sections", () => {
   it("two body sections with one id", () =>
     one(check(pageText() + "\n## Again\n<!-- section: strength -->\n"), /section "strength".*more than once/));
 
-  it("a section with no source", () => one(check(pageText({ sources: [] })), /section "strength".*no source/));
+  it("a section with no source", () => one(check(pageText({ sources: [], affirmed: { fingerprints: {} } })), /section "strength".*no source/));
 
   it("no headline", () => one(check(pageText().replace("# The bot plays at your strength\n\nIt", "It")), /headline/));
 
@@ -93,6 +93,14 @@ describe("the agreement", () => {
 
   it("an agreement that misses a source", () =>
     one(check(pageText({ affirmed: { fingerprints: {} } })), /affirmed.*file:a\.txt/));
+
+  it("an agreement to a source the page no longer has", () =>
+    one(check(pageText({ affirmed: { fingerprints: { "file:a.txt": "blob:a", "file:gone.txt": "x" } } })), /affirmed.*file:gone\.txt/));
+
+  it("doesn't fail when an external source's fingerprint changed", () => {
+    const source = '{ kind: external, url: "https://example.com/x", retrieved: 2026-12-01, fingerprint: new }';
+    expect(check(pageText({ sources: [source], affirmed: { fingerprints: { "external:https://example.com/x": "old" } } }))).toEqual([]);
+  });
 
   it("doesn't fail a page that is merely out of date", () =>
     expect(check(pageText({ affirmed: { fingerprints: { "file:a.txt": "old" } } }))).toEqual([]));

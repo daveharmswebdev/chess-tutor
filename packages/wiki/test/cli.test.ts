@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { main } from "../src/cli.ts";
 import { ghResolver } from "../src/issues.ts";
 import type { Bundle, IssueResolver } from "../src/types.ts";
-import { noIssues, pageText, tempRepo } from "./helpers.ts";
+import { noIssues, pageText, stamp, tempRepo } from "./helpers.ts";
 
 function run(root: string, args: string[], issues: IssueResolver = noIssues) {
   const out: string[] = [];
@@ -40,7 +40,7 @@ describe("check", () => {
 
   it("passes a good page", () => {
     const t = tempRepo();
-    t.commit("2026-12-01", { "a.txt": "1", "docs/wiki/one.md": pageText() });
+    t.commit("2026-12-01", { "a.txt": "1", "docs/wiki/one.md": stamp(pageText()) });
     expect(run(t.root, ["check"])).toEqual({ code: 0, out: expect.stringMatching(/1 page/) });
   });
 });
@@ -59,7 +59,7 @@ describe("bundle", () => {
     const t = tempRepo();
     const base = t.commit("2026-12-01", { "a.txt": "1" });
     const blob = t.git(["rev-parse", "HEAD:a.txt"]);
-    const good = pageText({ affirmed: { commit: base, fingerprints: { "file:a.txt": blob } } });
+    const good = stamp(pageText({ affirmed: { commit: base, fingerprints: { "file:a.txt": blob } } }));
     const head = t.commit("2026-12-02", { ...NO_PAGES, "docs/wiki/zed.md": good, "docs/wiki/abc.md": pageText({ affirmed: null }) });
     t.write("docs/wiki/zed.md", "edited, not committed");
     t.write("docs/wiki/new.md", "not committed");
@@ -79,7 +79,7 @@ describe("bundle", () => {
       status: "current",
       changed: [],
       freshness: `Current as of ${head.slice(0, 7)}, affirmed 6 Dec 2026 by Test Owner`,
-      affirmed: { by: "Test Owner", at: "2026-12-06", commit: base, fingerprints: { "file:a.txt": blob } },
+      affirmed: { by: "Test Owner", at: "2026-12-06", commit: base, wording: expect.stringMatching(/^[0-9a-f]{8}$/), fingerprints: { "file:a.txt": blob } },
       markdown: good.slice(good.indexOf("# The bot")),
     });
 

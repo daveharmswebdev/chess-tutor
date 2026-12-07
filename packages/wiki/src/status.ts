@@ -1,7 +1,8 @@
 // Is a page still what the owner agreed to? Decided by comparing source fingerprints, never by a model.
 import type { Page, Source } from "./page.ts";
-import { fingerprintSource, pageSources, sourceLabel, sourcePath } from "./sources.ts";
+import { fingerprintSource, pageSources, sourceKey, sourceLabel, sourcePath } from "./sources.ts";
 import type { Changed, Deps, Status } from "./types.ts";
+import { wordingSha } from "./wording.ts";
 
 type Affirmed = NonNullable<Page["meta"]["affirmed"]>;
 
@@ -12,20 +13,34 @@ export function statusOf(page: Page, commit: string, deps: Deps): Status {
   if (!affirmed) return { status: "not-agreed", changed, unverified, freshness: "Not agreed yet" };
 
   const reasons: string[] = [];
-  for (const [key, source] of pageSources(page)) {
+  const reported = new Set<string>();
+  // Every mention of a source, not each key once: two sections can record different fingerprints for one URL.
+  for (const source of Object.values(page.meta.sections).flatMap((s) => s.sources)) {
+    const key = sourceKey(source);
+    if (reported.has(key)) continue;
     const agreed = Object.hasOwn(affirmed.fingerprints, key) ? affirmed.fingerprints[key] : undefined;
-    // External sources are never fetched here, so they can't be seen to change.
-    if (source.kind === "external" && agreed !== undefined) continue;
     const now = fingerprintSource(source, commit, deps);
     if (now.result === "unavailable") {
+      reported.add(key);
       unverified.push(key);
       reasons.push(`${sourceLabel(source)} couldn't be checked`);
       continue;
     }
     if (now.result === "found" && now.fingerprint === agreed) continue;
     const date = (now.result === "found" ? now.changedOn : null) ?? firstChange(source, agreed, affirmed, commit, deps);
+    reported.add(key);
     changed.push({ key, changed_on: date });
     reasons.push(`${sourceLabel(source)} changed${date ? ` on ${plainDate(date)}` : ""}`);
+  }
+  const keys = pageSources(page);
+  for (const key of Object.keys(affirmed.fingerprints)) {
+    if (keys.has(key)) continue;
+    changed.push({ key, changed_on: null });
+    reasons.push(`${key} was removed from the page`);
+  }
+  if (wordingSha(page) !== affirmed.wording) {
+    changed.push({ key: "wording", changed_on: null });
+    reasons.push("the page's wording changed");
   }
 
   if (reasons.length) return { status: "out-of-date", changed, unverified, freshness: `Out of date: ${reasons.join("; ")}` };

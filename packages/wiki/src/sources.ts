@@ -59,7 +59,7 @@ export function pageSources(page: Page): Map<string, Source> {
 }
 
 export type Fingerprint =
-  /** `changedOn` is known only for issues and PRs; the repository's own sources are dated from git. */
+  /** `changedOn` is null for the repository's own sources, which are dated from git. */
   | { result: "found"; fingerprint: string; changedOn: string | null }
   | { result: "missing" }
   | { result: "unavailable"; reason: string };
@@ -69,7 +69,11 @@ export function fingerprintSource(s: Source, commit: string, deps: Deps): Finger
     const r = deps.issues(s.kind, s.number);
     return r.result === "found" ? { result: "found", fingerprint: r.state, changedOn: r.changedOn } : r;
   }
-  const fingerprint = s.kind === "external" ? s.fingerprint || null : repoFingerprint(s, commit, deps);
+  if (s.kind === "external") {
+    // The recorded fingerprint; the URL is never fetched here.
+    return s.fingerprint ? { result: "found", fingerprint: s.fingerprint, changedOn: s.retrieved ?? null } : { result: "missing" };
+  }
+  const fingerprint = repoFingerprint(s, commit, deps);
   return fingerprint === null ? { result: "missing" } : { result: "found", fingerprint, changedOn: null };
 }
 

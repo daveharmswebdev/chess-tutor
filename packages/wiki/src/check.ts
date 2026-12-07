@@ -3,6 +3,7 @@
 import type { Page, Source } from "./page.ts";
 import { fingerprintSource, pageSources, sourceKey } from "./sources.ts";
 import type { Deps } from "./types.ts";
+import { wordingSha } from "./wording.ts";
 
 /** Every problem with a page, each naming the page and the claim, section or source. */
 export function checkPage(page: Page, commit: string, deps: Deps): string[] {
@@ -60,7 +61,11 @@ function sourceProblems(s: Source, commit: string, deps: Deps): string[] {
 function agreement(page: Page): string[] {
   const { affirmed } = page.meta;
   if (!affirmed) return ["not agreed: there is no `affirmed` record"];
-  return [...pageSources(page).keys()]
-    .filter((key) => !Object.hasOwn(affirmed.fingerprints, key))
-    .map((key) => `the \`affirmed\` record doesn't cover source ${key}`);
+  const keys = pageSources(page);
+  const agreed = Object.keys(affirmed.fingerprints);
+  return [
+    ...(wordingSha(page) === affirmed.wording ? [] : ["the page's wording changed since it was agreed"]),
+    ...[...keys.keys()].filter((k) => !agreed.includes(k)).map((k) => `the \`affirmed\` record doesn't cover source ${k}`),
+    ...agreed.filter((k) => !keys.has(k)).map((k) => `the \`affirmed\` record covers ${k}, which is no longer a source on the page`),
+  ];
 }

@@ -52,6 +52,7 @@ const metaSchema = z.strictObject({
         by: text,
         at: z.iso.date(),
         commit: z.string().regex(/^[0-9a-f]{7,40}$/, "must be a commit sha"),
+        wording: z.string().regex(/^[0-9a-f]{8}$/, "must be 8 lowercase hex characters"),
         fingerprints: z.record(z.string(), text),
       })
       .optional(),

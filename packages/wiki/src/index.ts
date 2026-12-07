@@ -5,4 +5,5 @@ export { defaultResolver, ghResolver } from "./issues.ts";
 export { parsePage, type Page, type ParseResult, type Source } from "./page.ts";
 export { fingerprintSource, pageSources, sourceKey, sourceLabel, type Fingerprint } from "./sources.ts";
 export { statusOf } from "./status.ts";
+export { wordingSha } from "./wording.ts";
 export type { Bundle, BundlePage, Changed, Deps, IssueLookup, IssueResolver, Repo, Status } from "./types.ts";

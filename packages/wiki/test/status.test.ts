@@ -160,9 +160,37 @@ describe("agreement", () => {
   it("a source the agreement doesn't cover is never current", () =>
     expect(statusOf(page(pageText({ affirmed: { fingerprints: {} } })), "e4baa08", fakeDeps()).status).toBe("out-of-date"));
 
-  it("treats an external source as unchanged", () => {
-    const source = '{ kind: external, url: "https://example.com/x", retrieved: 2026-12-01, fingerprint: abc }';
-    const text = pageText({ sources: [source], affirmed: { fingerprints: { "external:https://example.com/x": "abc" } } });
-    expect(statusOf(page(text), "e4baa08", fakeDeps()).status).toBe("current");
+  it("a source dropped since the agreement", () => {
+    const text = pageText({ affirmed: { fingerprints: { "file:a.txt": "blob:a", "file:gone.txt": "x" } } });
+    expect(statusOf(page(text), "e4baa08", fakeDeps())).toEqual({
+      status: "out-of-date",
+      changed: [{ key: "file:gone.txt", changed_on: null }],
+      unverified: [],
+      freshness: "Out of date: file:gone.txt was removed from the page",
+    });
   });
+});
+
+describe("external sources", () => {
+  const status = (agreed: string) => {
+    const source = '{ kind: external, url: "https://example.com/x", retrieved: 2026-12-09, fingerprint: abc }';
+    const text = pageText({ sources: [source], affirmed: { fingerprints: { "external:https://example.com/x": agreed } } });
+    return statusOf(page(text), "e4baa08", fakeDeps());
+  };
+
+  it.each([["old, abc"], ["abc, old"]])("one URL recorded with two fingerprints (%s) is never current", (pair) => {
+    const sources = pair.split(", ").map((f) => `{ kind: external, url: "https://example.com/x", retrieved: 2026-12-09, fingerprint: ${f} }`);
+    const text = pageText({ sources, affirmed: { fingerprints: { "external:https://example.com/x": "abc" } } });
+    expect(statusOf(page(text), "e4baa08", fakeDeps()).changed).toEqual([{ key: "external:https://example.com/x", changed_on: "2026-12-09" }]);
+  });
+
+  it("current while the recorded fingerprint is the agreed one", () => expect(status("abc").status).toBe("current"));
+
+  it("out of date when it differs, dated by when it was retrieved", () =>
+    expect(status("old")).toEqual({
+      status: "out-of-date",
+      changed: [{ key: "external:https://example.com/x", changed_on: "2026-12-09" }],
+      unverified: [],
+      freshness: "Out of date: https://example.com/x changed on 9 Dec 2026",
+    }));
 });

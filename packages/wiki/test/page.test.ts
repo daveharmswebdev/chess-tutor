@@ -49,6 +49,8 @@ describe("parsePage", () => {
     ["a path out of the repository", pageText({ sources: ["{ kind: file, path: ../secret }"] }), /path/],
     ["an absolute path", pageText({ sources: ["{ kind: file, path: /etc/passwd }"] }), /path/],
     ["a commit that is a git option", pageText({ affirmed: { commit: "--output=x", fingerprints: {} } }), /affirmed\.commit/],
+    ["an agreement without the wording", pageText().replace(/ {2}wording:.*\n/, ""), /affirmed\.wording/],
+    ["an agreement whose wording isn't a fingerprint", pageText().replace(/wording:.*/, "wording: yes"), /affirmed\.wording/],
     ["an impossible date", pageText().replace("at: 2026-12-06", "at: 2026-13-45"), /affirmed\.at/],
     ["an issue number that isn't one", pageText({ sources: ["{ kind: issue, number: --web }"] }), /number/],
   ])("reports %s, naming the page", (_name, text, want) => {
