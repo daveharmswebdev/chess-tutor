@@ -7,6 +7,7 @@ import {
   canHint,
   canRetryBot,
   canReveal,
+  errorText,
   gameReducer,
   initialGameState,
   isPlayersTurn,
@@ -274,7 +275,7 @@ describe("game controller", () => {
       }),
     );
     await h.controller.newGame("w", 1400);
-    expect(h.state().error).toBe("Cannot reach the game server.");
+    expect(errorText(h.state())).toBe("The new game may not have started: the game server could not be reached.");
     expect(h.sources).toEqual([]);
   });
 

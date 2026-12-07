@@ -19,6 +19,7 @@ import {
   canResign,
   canReveal,
   canTakeback,
+  errorText,
   gameReducer,
   initialGameState,
   isPlayersTurn,
@@ -692,7 +693,7 @@ describe("a new game that cannot be created", () => {
       await h.controller.newGame("w", 1400);
       expect(es.closed).toBe(false);
       expect(h.state().game?.id).toBe("g1");
-      expect(h.state().error).not.toBeNull();
+      expect(errorText(h.state())).not.toBeNull();
       expect(h.pushed).toEqual([]);
       // Still live: the old game's events keep coming.
       es.emit("state", { type: "state", game: afterD5({ botThinking: true }) });

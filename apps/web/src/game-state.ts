@@ -25,6 +25,9 @@
 // Survival (#47: NFR-14, NFR-9): `loading` while a game opened from /games/<id> is fetched,
 // `reconnecting` while the server is unreachable (the board stays visible but locked), and
 // `notFound` only after a 404. The browser keeps no copy of the moves.
+// Starting a new game (#50: NFR-14): `creating` locks the old game and the new-game controls until
+// that create settles or the player leaves; unlike `busy`, no reconnect, event or late reply clears
+// it. `createFailure` is a failed start's message, kept until the player acts or leaves.
 import type { GameEvent, GameView, MoveView } from "@chess-tutor/chess-core";
 import { fenAfter, sideToMove } from "./chess-rules.ts";
 import type { TutorQuestion, TutorReveal, TutorStatus } from "./tutor-types.ts";
@@ -64,12 +67,26 @@ export interface TutorPanelState {
   tentative: boolean;
 }
 
+/** A new game that could not be started (#50, NFR-14). */
+export interface CreateFailure {
+  /** False when the page cannot know whether the server started it (unreachable, unreadable reply). */
+  known: boolean;
+  /** The server's reason for a 400. */
+  reason: string | null;
+  /** A game still playing was on the board. */
+  hadGame: boolean;
+}
+
 export interface GameState {
   game: GameView | null;
   /** Position shown while the player's move is in flight; null otherwise. */
   pendingFen: string | null;
-  /** A request (new game, move, takeback, resign, bot retry) is in flight. */
+  /** A request (move, takeback, resign, bot retry) is in flight. */
   busy: boolean;
+  /** A new game is being created (#50): the page is locked until that settles or the player leaves. */
+  creating: boolean;
+  /** The last new game could not be started (#50); kept until the player acts or leaves. */
+  createFailure: CreateFailure | null;
   /** Last error for the status line; cleared by the next successful update. */
   error: string | null;
   /** Square selected for click-to-move. */
@@ -104,7 +121,12 @@ export interface GameState {
 
 export type GameAction =
   | { type: "request_started" }
-  | { type: "game_started"; game: GameView }
+  /** Start game was pressed (#50). */
+  | { type: "create_started" }
+  /** The create failed, or was dropped (`failure` null). A successful one is game_started. */
+  | { type: "create_settled"; failure: Omit<CreateFailure, "hadGame"> | null }
+  /** `opened`: a game loaded from its address, not the one being created. */
+  | { type: "game_started"; game: GameView; opened?: boolean }
   | { type: "move_attempted"; uci: string; fen: string }
   | { type: "move_accepted"; game: GameView }
   | { type: "move_rejected"; message: string; unconfirmed?: { uci: string; ply: number } }
@@ -143,6 +165,8 @@ export const initialGameState: GameState = {
   game: null,
   pendingFen: null,
   busy: false,
+  creating: false,
+  createFailure: null,
   error: null,
   selected: null,
   sseSinceRequest: false,
@@ -365,16 +389,37 @@ function tutorEvent(state: GameState, game: GameView, event: TutorEvent): GameSt
 export function gameReducer(state: GameState, action: GameAction): GameState {
   switch (action.type) {
     case "request_started":
-      return { ...state, busy: true, error: null, sseSinceRequest: false, tutorSinceRequest: false, tutorBeforeMove: null };
+      return {
+        ...state,
+        busy: true,
+        error: null,
+        createFailure: null,
+        sseSinceRequest: false,
+        tutorSinceRequest: false,
+        tutorBeforeMove: null,
+      };
 
-    case "game_started":
-      return { ...initialGameState, game: action.game, tutor: syncTutor(emptyTutorPanel, action.game) };
+    case "create_started":
+      // An earlier request may still be in flight: its own state (busy, sseSinceRequest...) is left alone.
+      return { ...state, creating: true, createFailure: null, error: null };
+
+    case "create_settled": {
+      const hadGame = state.game?.status === "playing";
+      return { ...state, creating: false, createFailure: action.failure && { ...action.failure, hadGame } };
+    }
+
+    case "game_started": {
+      const started = { ...initialGameState, game: action.game, tutor: syncTutor(emptyTutorPanel, action.game) };
+      // Start game was pressed while this game was still loading (#50).
+      return action.opened ? { ...started, creating: state.creating, createFailure: state.createFailure } : started;
+    }
 
     case "move_attempted":
       return {
         ...state,
         busy: true,
         error: null,
+        createFailure: null,
         selected: null,
         pendingFen: action.fen,
         unconfirmedMove: null,
@@ -441,7 +486,13 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       return initialGameState;
 
     case "game_not_found":
-      return { ...initialGameState, notFound: true };
+      // The old game is gone, but a new game being created goes on (#50), and its failure still shows.
+      return {
+        ...initialGameState,
+        notFound: true,
+        creating: state.creating,
+        createFailure: state.createFailure && { ...state.createFailure, hadGame: false },
+      };
 
     case "reconnecting":
       return {
@@ -488,8 +539,12 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     case "try_result_expired":
       return state.tryResult?.seq === action.seq ? { ...state, tryResult: null } : state;
 
-    case "tutor_notice":
-      return state.tutor.notice === action.message ? state : { ...state, tutor: { ...state.tutor, notice: action.message } };
+    case "tutor_notice": {
+      // null: the player pressed Hint or Show me, which also clears a failed start's message (#50).
+      const createFailure = action.message === null ? null : state.createFailure;
+      if (state.tutor.notice === action.message && state.createFailure === createFailure) return state;
+      return { ...state, createFailure, tutor: { ...state.tutor, notice: action.message } };
+    }
 
     case "server_event": {
       const event = action.event;
@@ -533,6 +588,7 @@ export function isPlayersTurn(state: GameState): boolean {
     g.status === "playing" &&
     !g.botThinking &&
     !state.busy &&
+    !state.creating &&
     state.pendingFen === null &&
     sideToMove(g.fen) === g.playerColor
   );
@@ -546,6 +602,7 @@ export function canTakeback(state: GameState): boolean {
     g.status === "playing" &&
     !g.botThinking &&
     !state.busy &&
+    !state.creating &&
     state.pendingFen === null &&
     g.moves.some((m) => m.by === "player")
   );
@@ -563,6 +620,7 @@ export function canRetryBot(state: GameState): boolean {
     g.status === "playing" &&
     !g.botThinking &&
     !state.busy &&
+    !state.creating &&
     state.pendingFen === null &&
     sideToMove(g.fen) !== g.playerColor
   );
@@ -570,7 +628,7 @@ export function canRetryBot(state: GameState): boolean {
 
 export function canResign(state: GameState): boolean {
   const g = state.game;
-  return g !== null && g.status === "playing" && !state.busy && !state.reconnecting;
+  return g !== null && g.status === "playing" && !state.busy && !state.creating && !state.reconnecting;
 }
 
 /** Hint (FR-12): whenever the player may move and coaching is available and idle. */
@@ -583,7 +641,12 @@ export function canHint(state: GameState): boolean {
 export function canReveal(state: GameState): boolean {
   const t = state.tutor;
   return (
-    !state.reconnecting && t.open && t.question !== null && t.question.canReveal && t.reveal?.questionId !== t.question.id
+    !state.reconnecting &&
+    !state.creating &&
+    t.open &&
+    t.question !== null &&
+    t.question.canReveal &&
+    t.reveal?.questionId !== t.question.id
   );
 }
 
@@ -654,6 +717,21 @@ function resultText(game: GameView): string {
     case null:
       return `Game over (${r}).`;
   }
+}
+
+function createFailureText(f: CreateFailure): string {
+  if (!f.known) {
+    const unknown = "The new game may not have started: the game server could not be reached.";
+    return f.hadGame ? `${unknown} Check the board once reconnected.` : unknown;
+  }
+  const text = `The new game was not started. ${f.hadGame ? "Your current game is still here." : "Please try again."}`;
+  return f.reason === null ? text : `${text} Reason: ${f.reason}`;
+}
+
+/** The error under the status line: a failed start (#50), then any other error; null for none. */
+export function errorText(state: GameState): string | null {
+  const parts = [state.createFailure && createFailureText(state.createFailure), state.error];
+  return parts.filter(Boolean).join(" ") || null;
 }
 
 /** The status line: whose move it is, or the result and its reason. */
