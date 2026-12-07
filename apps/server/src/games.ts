@@ -151,7 +151,9 @@ export interface GameManagerOptions {
 
 export interface GameManager {
   /**
-   * Abandons (and saves) any game of the same source still playing, then starts a new one.
+   * Starts a new game, and abandons (and saves) any other game of the same source still playing,
+   * in memory or only in the store (#50). If the store's old rows cannot be read, that is logged
+   * and the new game still starts.
    * `source` (FR-28, #64) marks a game started by the demo; it defaults to "player", is saved
    * with the game, and is never part of the GameView. A player game and a demo game can be
    * playing at once (FR-28 amended, #71): starting one never ends the other kind.
@@ -165,6 +167,12 @@ export interface GameManager {
    * Undefined only when the store has no such game; a store read error is thrown (a 500).
    */
   view(id: string): GameView | undefined;
+  /**
+   * What a new event stream gets first: "state", and while the game is bot-failed its "error"
+   * after it (#50). Subscribe in the same tick and no event is lost or doubled. Undefined and
+   * thrown errors as for view().
+   */
+  snapshot(id: string): GameEvent[] | undefined;
   play(id: string, uci: string): GameView;
   takeback(id: string): GameView;
   /** Restarts the bot on the current position after a bot failure (#23). */
@@ -238,11 +246,20 @@ interface Game {
    * position or the end of the game, dropped by a takeback past it. `ply` = moves.length then.
    */
   parked: Parked[];
-  /** An acknowledged try whose grading has not finished (#53, NFR-14): graded again on resume. */
+  /**
+   * An acknowledged try whose grading has not finished (#53, NFR-14): graded again after a
+   * restart, also when the game ended meanwhile (#50).
+   */
   grading: Grading | null;
   /**
+   * Moves whose key-moment detection has not finished, in move order (#50, NFR-14): saved with
+   * the move itself, redone on resume. Emptied by the end of the game.
+   */
+  undetected: Undetected[];
+  /**
    * The last bot failure's message while the game stays bot-failed (playing, bot not thinking,
-   * the bot's turn): every later "state" is followed by this "error" again (#53). Not saved.
+   * the bot's turn): every later "state" is followed by this "error" again (#53), on a new event
+   * stream too (#50). Not saved: a restart asks the bot again.
    */
   botError: string | null;
   /** The last row written for this game (without updatedAt), so unchanged saves are skipped. */
@@ -266,6 +283,18 @@ interface Grading {
   /** Index of the try in moves. */
   ply: number;
   uci: string;
+}
+
+/** A move waiting for its key-moment detection, as saved. `ask` is false for a graded try. */
+interface PendingDetection {
+  /** Index of the move in moves. */
+  ply: number;
+  uci: string;
+  ask: boolean;
+}
+
+interface Undetected extends PendingDetection {
+  moveId: number;
 }
 
 const LESSON_KINDS: ReadonlySet<TutorKind> = new Set(["player_blunder", "missed_win"]);
@@ -346,7 +375,8 @@ interface MovePlayed {
  * What the store's `state` column holds for a game (schema v2, #47: NFR-14). With the row's
  * own columns (colour, status, result, endReason, createdAt) it rebuilds the Game exactly:
  * the board is replayed from `moves` through chess.js (FR-10), the bot is asked again if it
- * is its turn, and a pending tutor ask is started again from `tutor.ask.request`. The held
+ * is its turn, a pending tutor ask is started again from `tutor.ask.request`, and detections in
+ * `tutor.detecting` are redone (#50). Of an ended game only `tutor.grading` is resumed. The held
  * reveal (and best move) is stored here too; it reaches the browser only once shown or once the
  * question becomes a note (architecture §3.5). `notes` (#53) is absent in older rows: loaded as [].
  */
@@ -363,6 +393,8 @@ interface LiveState {
     parked?: Parked[];
     /** A try still being graded (#53). */
     grading?: Grading | null;
+    /** Moves still awaiting key-moment detection (#50). Absent in older rows: none. */
+    detecting?: PendingDetection[];
   };
   /** Tutor notes (#53). Absent in rows saved before #53: loaded as []. */
   notes?: TutorNote[];
@@ -379,6 +411,7 @@ function liveStateOf(g: Game): LiveState {
       shown: g.shown,
       parked: g.parked,
       grading: g.grading,
+      detecting: g.undetected.map(({ ply, uci, ask }) => ({ ply, uci, ask })),
     },
     notes: g.notes,
   };
@@ -396,6 +429,27 @@ function copyNote(n: TutorNote): TutorNote {
 function savedNotes(state: LiveState | null, moves: number): TutorNote[] {
   const notes = state && Array.isArray(state.notes) ? state.notes : [];
   return notes.filter((n) => n && typeof n === "object" && Number.isInteger(n.ply) && n.ply >= 0 && n.ply <= moves).map(copyNote);
+}
+
+/** The saved try still being graded, if it is whole and still matches the move it was (#53, #50). */
+function savedGrading(state: LiveState, moves: readonly MoveView[]): Grading | null {
+  const grading = state.tutor?.grading;
+  if (!grading || typeof grading !== "object" || !grading.q?.view) return null;
+  const move = moves[grading.ply];
+  return move && move.uci === grading.uci && move.by === "player" ? grading : null;
+}
+
+/** The saved moves awaiting detection that still match the game's moves, in move order (#50). */
+function savedDetections(state: LiveState, moves: readonly MoveView[], moveIds: readonly number[]): Undetected[] {
+  const saved: unknown = state.tutor.detecting;
+  if (!Array.isArray(saved)) return [];
+  return (saved as (Partial<PendingDetection> | null)[])
+    .flatMap((d): Undetected[] => {
+      if (!d || typeof d.ply !== "number" || typeof d.uci !== "string" || typeof d.ask !== "boolean") return [];
+      if (moves[d.ply]?.uci !== d.uci) return [];
+      return [{ ply: d.ply, uci: d.uci, ask: d.ask, moveId: moveIds[d.ply]! }];
+    })
+    .sort((a, b) => a.ply - b.ply);
 }
 
 /** The saved state, or null for a schema v1 row (or one that cannot be read). */
@@ -421,7 +475,13 @@ function movesFromPgn(pgn: string, playerColor: Color): { uci: string; by: "play
  *
  * Coaching (FR-6 to FR-12, NFR-9): after every move (the player's and the bot's) the server
  * analyses the new position, keeps the previous one's analysis, and runs the key-moment
- * detector. Only a key moment or a Hint calls the tutor (FR-7).
+ * detector. Only a key moment or a Hint calls the tutor (FR-7). A move awaiting detection is
+ * saved with the move and until its detection has finished (or its ask is saved), so a detection
+ * cut off by a shutdown is redone after the restart, once, under the same rules (#50, NFR-14).
+ *
+ * One game at a time (#50, NFR-14, FR-28): per source, only the newest playing game is resumed or
+ * stays playing; an older one, in memory or in the store, ends as abandoned when it is found (at
+ * startup, by create, or when it is opened). Damaged rows do not count and are left alone.
  *
  * Shared engine (NFR-3): the bot, this analysis and the tutor's tool calls use one Stockfish
  * with a FIFO queue. The server's analysis waits until the bot's search in flight has settled.
@@ -471,10 +531,11 @@ function movesFromPgn(pgn: string, playerColor: Color): { uci: string; by: "play
  * held reveal and the engine's best move for attemptFen (from the analysis grading uses, checked
  * legal; kept on HeldQuestion until then, and filled into the note if it arrives later). A wrong
  * try no longer keeps its question in GameView.tutor: only the note has it. A try still being
- * graded is saved (`grading`) and graded again after a restart. A takeback drops the notes on the
+ * graded is saved (`grading`) and graded again after a restart, even if its game has ended (#50:
+ * only the note is added; the result stays). A takeback drops the notes on the
  * moves it removes and never reopens a closed question; a shown question survives a takeback
  * landing exactly on its attemptFen. While the game is bot-failed, every "state" is followed by
- * the bot's "error" again (emitState).
+ * the bot's "error" again (emitState; snapshot, for a new event stream).
  *
  * Takebacks keep a reachable question (that is how the player gets back to attemptFen).
  * Detection and grading for a taken-back move are dropped. Coaching turned off (no key, no prompt, an "auth" outcome) skips analysis
@@ -551,8 +612,9 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
 
   /**
    * A game from memory, else rebuilt from the store (#47). A "playing" game found only in the
-   * store (not loaded at startup) joins the live games and resumes; a finished or abandoned
-   * one is rebuilt for this call only.
+   * store (not loaded at startup) joins the live games: it resumes if it is the newest of its
+   * source, else it ends as abandoned (#50). A finished or abandoned one is rebuilt for this call
+   * only, unless a try in it still has to be graded.
    */
   function lookup(id: string): Game | undefined {
     const live = games.get(id);
@@ -567,12 +629,92 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       throw err;
     }
     if (!row) return undefined;
-    const { game, ask } = hydrate(row);
-    if (game.status === "playing" && !game.readOnly) {
-      games.set(game.id, game);
-      resume(game, ask);
+    const { game } = hydrate(row);
+    if (game.readOnly) return game;
+    if (game.status === "playing") {
+      const others = playingRows().filter((r) => r.source === row.source && r.id !== id);
+      admitPlaying([...others, row]);
+      return games.get(id) ?? game;
     }
+    if (game.grading) resumeEnded(game);
     return game;
+  }
+
+  /** The store's playing rows; none (logged) if they cannot be read. */
+  function playingRows(): StoredGame[] {
+    try {
+      return store.listPlaying();
+    } catch (err) {
+      log.error({ err }, "could not load games in progress from the store");
+      return [];
+    }
+  }
+
+  /** The rows' games that can still be played (not damaged, not in memory already). */
+  function hydratePlaying(rows: StoredGame[]): ReturnType<typeof hydrate>[] {
+    const loaded: ReturnType<typeof hydrate>[] = [];
+    for (const row of rows) {
+      if (games.has(row.id)) continue;
+      try {
+        const h = hydrate(row);
+        if (h.game.status === "playing" && !h.game.readOnly) loaded.push(h); // a damaged row stays as it is
+      } catch (err) {
+        log.error({ gameId: row.id, err }, "could not restore a saved game");
+      }
+    }
+    return loaded;
+  }
+
+  /**
+   * Brings playing rows into the live games (#47), keeping one playing game per source (#50,
+   * FR-28): the newest of the rows and the live games resumes or goes on, the others end as
+   * abandoned.
+   */
+  function admitPlaying(rows: StoredGame[]): void {
+    const loaded = hydratePlaying(rows);
+    const live = [...games.values()].filter((g) => g.status === "playing");
+    const newest = new Map<GameSource, Game>();
+    for (const g of [...live, ...loaded.map((h) => h.game)]) {
+      const top = newest.get(g.source);
+      if (!top || createdAfter(g, top)) newest.set(g.source, g);
+    }
+    for (const g of live) if (newest.get(g.source) !== g) abandon(g);
+    for (const { game, ask } of loaded) {
+      try {
+        if (newest.get(game.source) === game) {
+          games.set(game.id, game);
+          resume(game, ask);
+        } else {
+          abandonStored(game);
+        }
+      } catch (err) {
+        log.error({ gameId: game.id, err }, "could not restore a saved game");
+      }
+    }
+  }
+
+  /** The order of listPlaying(): by creation time, then id. */
+  function createdAfter(a: Game, b: Game): boolean {
+    const d = a.createdAt.getTime() - b.createdAt.getTime();
+    return d !== 0 ? d > 0 : a.id > b.id;
+  }
+
+  /** Ends a game just rebuilt from a playing row; a try in it is still graded (#50). */
+  function abandonStored(g: Game): void {
+    games.set(g.id, g);
+    abandon(g);
+    resumeEnded(g);
+  }
+
+  /**
+   * An ended game after a restart (#50): a try still being graded gets its grade and its note.
+   * Nothing else resumes. The game stays in memory, so its event streams see the note arrive.
+   */
+  function resumeEnded(g: Game): void {
+    if (!g.grading) return;
+    games.set(g.id, g);
+    resumeGrading(g);
+    save(g);
   }
 
   function find(id: string): Game {
@@ -610,6 +752,7 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       notes: [],
       parked: [],
       grading: null,
+      undetected: [],
       botError: null,
       lastSaved: null,
       readOnly: false,
@@ -653,37 +796,52 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
     g.endReason = row.endReason;
     g.notes = savedNotes(state, g.moves.length);
     if (g.readOnly) return { game: g, ask: null };
+    if (state) g.grading = savedGrading(state, g.moves);
     if (row.status === "playing" && state) {
       g.question = state.tutor.question;
       g.shown = state.tutor.shown;
       g.parked = Array.isArray(state.tutor.parked) ? state.tutor.parked.filter((p) => p.ply <= g.moves.length) : [];
-      const grading = state.tutor.grading ?? null;
-      g.grading = grading && g.moves[grading.ply]?.uci === grading.uci && g.moves[grading.ply]?.by === "player" ? grading : null;
+      g.undetected = savedDetections(state, g.moves, g.moveIds);
     }
     return { game: g, ask: row.status === "playing" ? (state?.tutor.ask ?? null) : null };
   }
 
-  /** After a restart: grades again a try whose grading had not finished (#53, NFR-14). */
-  function resumeGrading(g: Game): void {
-    const pending = g.grading;
-    if (!pending) return;
-    const ply = pending.ply;
-    const fenAfter = ply + 1 < g.fensBefore.length ? g.fensBefore[ply + 1]! : g.chess.fen();
-    const m: MovePlayed = {
+  /** The move at `ply`, as recordMove() returned it when it was played. */
+  function movePlayedAt(g: Game, ply: number): MovePlayed {
+    return {
       fenBefore: g.fensBefore[ply]!,
-      fenAfter,
-      uci: pending.uci,
+      fenAfter: ply + 1 < g.fensBefore.length ? g.fensBefore[ply + 1]! : g.chess.fen(),
+      uci: g.moves[ply]!.uci,
       history: g.moves.slice(0, ply).map((x) => x.uci),
       moveId: g.moveIds[ply]!,
     };
+  }
+
+  /**
+   * After a restart: grades again a try whose grading had not finished (#53, NFR-14), in a game
+   * that goes on or has ended (#50). The caller saves.
+   */
+  function resumeGrading(g: Game): void {
+    const pending = g.grading;
+    if (!pending) return;
+    if (!coaching) {
+      // No engine to grade with: the try still closes its question into a note, ungraded.
+      addNote(g, pending.q, pending.ply, null);
+      g.grading = null;
+      return;
+    }
     log.info({ gameId: g.id, questionId: pending.q.view.id, uci: pending.uci }, "attempt graded again after a restart");
-    gradeAttempt(g, pending.q, m, { ...g.moves[ply]! });
+    // An ended game has no bot of its own to wait for; its grade waits for the bots of the games
+    // in progress, once the caller has started them (NFR-3).
+    const botTurn = g.status === "playing" ? undefined : Promise.resolve().then(() => Promise.all([...games.values()].map(afterBot)));
+    gradeAttempt(g, pending.q, movePlayedAt(g, pending.ply), { ...g.moves[pending.ply]! }, botTurn);
   }
 
   /**
    * After a restart (#47): asks the bot again if it is its turn, then starts a pending tutor ask
-   * again (same request) if it can still be coached. The bot goes first, so the tutor's tool
-   * calls wait for it as usual (NFR-3).
+   * again (same request) if it can still be coached, and redoes the detections that had not
+   * finished (#50). The bot goes first, so the tutor's tool calls and the detections wait for it
+   * as usual (NFR-3); the ask goes before the detections, so it outranks them as it did before.
    */
   function resume(g: Game, ask: LiveState["tutor"]["ask"]): void {
     enforceReachable(g);
@@ -693,12 +851,8 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       if (g.question) fillBestMove(g, g.question);
       if (g.shown?.source) fillBestMove(g, g.shown.source);
       for (const p of g.parked) fillBestMove(g, p.q);
-      resumeGrading(g);
-    } else if (g.grading) {
-      // No engine to grade with: the try still closes its question into a note, ungraded.
-      addNote(g, g.grading.q, g.grading.ply, null);
-      g.grading = null;
     }
+    resumeGrading(g);
     if (ask) {
       if (coachingOn() && reachable(g, ask.kind, ask.attemptFen)) {
         log.info({ gameId: g.id, kind: ask.kind }, "tutor ask started again after a restart");
@@ -706,6 +860,14 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       } else {
         log.info({ gameId: g.id, kind: ask.kind }, "tutor ask not started again: coaching is off or its position is gone");
       }
+    }
+    if (coachingOn()) {
+      for (const d of g.undetected) {
+        log.info({ gameId: g.id, uci: d.uci }, "key-moment detection redone after a restart");
+        scheduleDetection(g, movePlayedAt(g, d.ply), { ask: d.ask });
+      }
+    } else {
+      g.undetected = [];
     }
     save(g);
     log.info({ gameId: g.id, moves: g.moves.length, botThinking: g.botThinking, tutorThinking: g.ask !== null }, "game restored");
@@ -752,6 +914,7 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
     g.endReason = endReason;
     g.botThinking = false;
     g.version++;
+    g.undetected = []; // nothing is coached after the end
     // A finished game has no attempt to make: abort the ask, close the question (as a note, #53).
     cancelAsk(g);
     closeAsNotes(g, "the game ended");
@@ -1088,13 +1251,33 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
     return pending ? pending.catch(() => {}) : Promise.resolve();
   }
 
+  /**
+   * Marks a move as awaiting detection (#50, NFR-14). Call before the save that acknowledges the
+   * move; scheduleDetection() follows once the bot has started.
+   */
+  function awaitDetection(g: Game, m: MovePlayed, opts: { ask: boolean }): void {
+    if (closed || !coachingOn()) return;
+    g.undetected.push({ ply: m.history.length, uci: m.uci, ask: opts.ask, moveId: m.moveId });
+  }
+
+  /** The move's detection has finished. Returns false if it was no longer awaited. The caller saves. */
+  function detectionDone(g: Game, m: MovePlayed): boolean {
+    const before = g.undetected.length;
+    g.undetected = g.undetected.filter((d) => d.moveId !== m.moveId);
+    return g.undetected.length !== before;
+  }
+
   function scheduleDetection(g: Game, m: MovePlayed, opts: { ask: boolean }): void {
     if (closed || !coachingOn()) return;
     const botTurn = afterBot(g);
     const p = g.detecting
       .then(() => botTurn)
       .then(() => detectAndAsk(g, m, opts.ask))
-      .catch((err: unknown) => log.warn({ gameId: g.id, uci: m.uci, err }, "key-moment detection failed"));
+      .catch((err: unknown) => log.warn({ gameId: g.id, uci: m.uci, err }, "key-moment detection failed"))
+      .then(() => {
+        // Finished, also when it failed. After close() the row keeps it, for the next start.
+        if (!closed && detectionDone(g, m)) save(g);
+      });
     g.detecting = p;
     track(g, p);
   }
@@ -1143,6 +1326,8 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       log.info({ gameId: g.id, uci: m.uci, keyMoment: moment.kind, kept: current }, "key moment not coached: the player's lesson is kept");
       return;
     }
+    // The save inside startAsk swaps the pending detection for the ask (#50): never neither.
+    detectionDone(g, m);
     startAsk(g, moment.kind, {
       kind: "key_moment",
       moment,
@@ -1265,8 +1450,7 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
     }
   }
 
-  function gradeAttempt(g: Game, q: HeldQuestion, m: MovePlayed, move: MoveView): void {
-    const botTurn = afterBot(g);
+  function gradeAttempt(g: Game, q: HeldQuestion, m: MovePlayed, move: MoveView, botTurn: Promise<unknown> = afterBot(g)): void {
     const ply = m.history.length;
     /** The try closed the question: it becomes a note on the try (#53), announced in a "state". */
     const ungraded = (why: string, bestMove?: MoveView | null) => {
@@ -1344,6 +1528,7 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
         }
         g.moves.push({ uci: toUci(move), san: move.san, by: "bot" });
         const played = recordMove(g, fen, toUci(move));
+        awaitDetection(g, played, { ask: true });
         g.botThinking = false;
         g.version++;
         const level = ms > BOT_MOVE_WARN_MS ? "warn" : "info"; // NFR-3
@@ -1369,19 +1554,20 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
     g.pending = pending;
   }
 
-  // Startup (#47, NFR-14): every game still "playing" comes back from the store and resumes.
-  let restored: StoredGame[] = [];
+  // Startup (#47, #50, NFR-14): per source, the newest game still "playing" comes back from the
+  // store and resumes; older ones end. Then the ended games with a try still to grade.
+  admitPlaying(playingRows());
+  let ungraded: StoredGame[] = [];
   try {
-    restored = store.listPlaying();
+    ungraded = store.listGrading();
   } catch (err) {
-    log.error({ err }, "could not load games in progress from the store");
+    log.error({ err }, "could not load games with a try to grade from the store");
   }
-  for (const row of restored) {
+  for (const row of ungraded) {
+    if (games.has(row.id)) continue;
     try {
-      const { game, ask } = hydrate(row);
-      if (game.status !== "playing" || game.readOnly) continue; // a damaged row stays as it is
-      games.set(game.id, game);
-      resume(game, ask);
+      const { game } = hydrate(row);
+      if (game.status !== "playing" && !game.readOnly) resumeEnded(game);
     } catch (err) {
       log.error({ gameId: row.id, err }, "could not restore a saved game");
     }
@@ -1401,6 +1587,14 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       // player game in progress, and a player start never abandons a demo game.
       for (const other of games.values()) if (other.status === "playing" && other.source === source) abandon(other);
       games.set(g.id, g);
+      // And those only in the store (#50), whatever their creation time: this one is the newest.
+      for (const { game } of hydratePlaying(playingRows().filter((r) => r.source === source))) {
+        try {
+          abandonStored(game);
+        } catch (err) {
+          log.error({ gameId: game.id, err }, "could not end an old saved game");
+        }
+      }
       log.info({ gameId: g.id, playerColor, gameSource: source, strength }, "new game");
       if (playerColor === "b") {
         startBot(g);
@@ -1412,6 +1606,14 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
     view(id) {
       const g = lookup(id);
       return g ? viewOf(g) : undefined;
+    },
+
+    snapshot(id) {
+      const g = lookup(id);
+      if (!g) return undefined;
+      const events: GameEvent[] = [{ type: "state", game: viewOf(g) }];
+      if (botFailedNow(g)) events.push({ type: "error", message: g.botError! });
+      return events;
     },
 
     play(id, uci) {
@@ -1433,6 +1635,7 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
         g.question = null;
         g.grading = { q: attempt, ply: g.moves.length - 1, uci: toUci(move) };
       }
+      awaitDetection(g, played, { ask: !attempt }); // in the save that acknowledges the move (#50)
       // Moved on (a question not tried, or one shown by "Show me"): a note now, attempt null (#53).
       closeAsNotes(g, "the player moved on");
       enforceReachable(g); // e.g. a Hint for the position just left: aborted, thinking false
@@ -1466,11 +1669,12 @@ export function createGameManager(opts: GameManagerOptions): GameManager {
       // A question shown by "Show me" survives a takeback landing exactly on its attemptFen (#53).
       if (g.shown && !samePosition(g.chess.fen(), g.shown.question.attemptFen)) g.shown = null;
       // The moves the notes sat on are gone (#53); a closed question is never reopened. Pending
-      // notes and a try still being graded go with their moves.
+      // notes, a try still being graded and pending detections go with their moves.
       const len = g.moves.length;
       g.notes = g.notes.filter((n) => n.ply < len);
       g.parked = g.parked.filter((p) => p.ply < len);
       if (g.grading && g.grading.ply >= len) g.grading = null;
+      g.undetected = g.undetected.filter((d) => d.ply < len);
       enforceReachable(g); // a takeback past attemptFen closes the question
       emit(g, { type: "state", game: viewOf(g) });
       return viewOf(g);

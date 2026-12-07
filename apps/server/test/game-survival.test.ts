@@ -651,6 +651,7 @@ describe("review 065 (round 2)", () => {
       },
       get: (id) => real.get(id),
       listPlaying: () => real.listPlaying(),
+      listGrading: () => real.listGrading(),
       close: () => real.close(),
     };
     const bot = createFakeBot();
@@ -677,6 +678,7 @@ describe("review 068 (round 3)", () => {
       },
       get: (id) => real.get(id),
       listPlaying: () => real.listPlaying(),
+      listGrading: () => real.listGrading(),
       close: () => real.close(),
     };
     let n = 0;
@@ -710,6 +712,7 @@ describe("review 068 (round 3)", () => {
         throw new Error("database is locked");
       },
       listPlaying: () => real.listPlaying(),
+      listGrading: () => real.listGrading(),
       close: () => real.close(),
     };
     const { app } = buildServer({ bot: createFakeBot(), store, logger: false });

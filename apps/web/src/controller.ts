@@ -6,6 +6,8 @@
 // with backoff (GET, then a new EventSource). Only a 404 means the game is gone.
 // Try result (#52: FR-24): after a "tutor_attempt" puts up the pop-up, a TRY_RESULT_MS timer closes
 // it; a new graded try restarts the timer, and the player's next move closes it (and the timer) at once.
+// Starting a game (#50: NFR-14): one create at a time, and only leaving the page drops it. It does not
+// depend on `generation`, which a 404 for the old game also bumps.
 import type { Color, GameEvent, GameView } from "@chess-tutor/chess-core";
 import { ApiRequestError, type ApiClient } from "./api.ts";
 import { fenAfter, isOwnPiece, moveToUci } from "./chess-rules.ts";
@@ -107,6 +109,12 @@ function isUnreachable(e: unknown): boolean {
   return status === 0 || (status !== null && status >= 500);
 }
 
+/** Whether a failed create certainly started no game (#50): the server's own 500, or any 4xx. */
+function createKnownFailed(e: unknown): boolean {
+  const status = statusOf(e);
+  return status !== null && (status === 500 || (status >= 400 && status < 500));
+}
+
 function messageOf(e: unknown): string {
   if (e instanceof ApiRequestError) return e.message;
   return "Something went wrong talking to the game server.";
@@ -114,6 +122,11 @@ function messageOf(e: unknown): string {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const isString = (v: unknown): v is string => typeof v === "string";
+
+/** Enough of a GameView to show it: guards against a 2xx reply that is JSON but not a game (#50). */
+function isGameView(v: unknown): v is GameView {
+  return isObject(v) && isString(v["id"]) && isString(v["fen"]) && Array.isArray(v["moves"]);
+}
 
 /** Checks the fields each event type needs before it reaches the reducer. */
 function wellFormed(e: Record<string, unknown>): boolean {
@@ -170,6 +183,8 @@ export function createGameController(deps: GameControllerDeps): GameController {
   let currentId: string | null = null;
   /** Bumped whenever the shown game changes, so late replies for an old one are dropped. */
   let generation = 0;
+  /** The create in flight (#50), or null; compared by identity, so an older create's reply is dropped. */
+  let pendingCreate: symbol | null = null;
   let retryTimer: unknown = null;
   /** The generation whose GET (open or reconnect) is in flight, or null. */
   let loadingGeneration: number | null = null;
@@ -202,9 +217,10 @@ export function createGameController(deps: GameControllerDeps): GameController {
     retryTimer = null;
   }
 
-  /** Forgets the shown game: no stream, no retry, late replies ignored. */
+  /** Forgets the shown game and any create in flight: no stream, no retry, late replies ignored. */
   function leave(): void {
     generation++;
+    pendingCreate = null;
     cancelRetry();
     cancelTryTimer();
     closeSource();
@@ -250,7 +266,7 @@ export function createGameController(deps: GameControllerDeps): GameController {
     }
     if (gen !== generation) return;
     loadingGeneration = null;
-    dispatch(mode === "open" ? { type: "game_started", game } : { type: "reconnected", game });
+    dispatch(mode === "open" ? { type: "game_started", game, opened: true } : { type: "reconnected", game });
     subscribe(id);
   }
 
@@ -352,19 +368,27 @@ export function createGameController(deps: GameControllerDeps): GameController {
   return {
     async newGame(color, strength) {
       // The old game keeps its stream until the new one exists, so a failed create leaves it live.
-      const gen = generation;
-      dispatch({ type: "request_started" });
+      if (pendingCreate !== null) return;
+      const create = Symbol("create");
+      pendingCreate = create;
+      dispatch({ type: "create_started" });
+      let game: GameView;
       try {
-        const game = await api.newGame(color, strength);
-        if (gen !== generation) return; // the player navigated away meanwhile
-        leave();
-        currentId = game.id;
-        dispatch({ type: "game_started", game });
-        deps.pushPath?.(gamePath(game.id));
-        subscribe(game.id);
+        game = await api.newGame(color, strength);
+        if (!isGameView(game)) throw new Error("the new game's reply is not a game");
       } catch (e) {
-        if (gen === generation) dispatch({ type: "request_failed", message: messageOf(e) });
+        if (pendingCreate !== create) return;
+        pendingCreate = null;
+        const reason = e instanceof ApiRequestError && e.status === 400 ? e.reason : null;
+        dispatch({ type: "create_settled", failure: { known: createKnownFailed(e), reason } });
+        return;
       }
+      if (pendingCreate !== create) return; // the player navigated away meanwhile
+      leave();
+      currentId = game.id;
+      dispatch({ type: "game_started", game });
+      deps.pushPath?.(gamePath(game.id));
+      subscribe(game.id);
     },
 
     async navigate(pathname) {
@@ -449,7 +473,9 @@ export function createGameController(deps: GameControllerDeps): GameController {
     },
 
     dispose() {
+      const creating = pendingCreate !== null;
       leave();
+      if (creating) dispatch({ type: "create_settled", failure: null });
     },
   };
 }

@@ -16,7 +16,7 @@ const OPTIONS: ReadonlyArray<{ color: Color; label: string; testId: string }> = 
 export interface NewGameControlsProps {
   color: Color;
   strength: number;
-  /** A request is in flight: every control is disabled. */
+  /** A request is in flight or a game is being created: every control is disabled. */
   busy: boolean;
   onColor: (color: Color) => void;
   onStrength: (strength: number) => void;

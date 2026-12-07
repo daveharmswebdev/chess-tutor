@@ -4,13 +4,18 @@
 import type { Color, GameView, NewGameRequest, PlayMoveRequest } from "@chess-tutor/chess-core";
 import type { TutorReveal } from "./tutor-types.ts";
 
-/** A failed API request. `status` is the HTTP status, or 0 when the server could not be reached. */
+/**
+ * A failed API request. `status` is the HTTP status, or 0 when the server could not be reached;
+ * `reason` is the server's own error text, if it sent one.
+ */
 export class ApiRequestError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly reason: string | null;
+  constructor(status: number, message: string, reason: string | null = null) {
     super(message);
     this.name = "ApiRequestError";
     this.status = status;
+    this.reason = reason;
   }
 }
 
@@ -85,7 +90,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     } catch {
       parsed = null;
     }
-    if (!response.ok) throw new ApiRequestError(response.status, readableError(response.status, parsed));
+    if (!response.ok) {
+      throw new ApiRequestError(response.status, readableError(response.status, parsed), serverReason(parsed));
+    }
     return { status: response.status, parsed };
   }
 

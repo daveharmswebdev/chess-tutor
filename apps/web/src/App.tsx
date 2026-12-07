@@ -22,7 +22,7 @@ import { GameActions } from "./GameActions.tsx";
 import { MoveList } from "./MoveList.tsx";
 import { NewGameControls } from "./NewGameControls.tsx";
 import { focusNewGameControls, Headline, TopBar, type FocusDocument } from "./PageShell.tsx";
-import { boardFen, gameReducer, initialGameState, isPlayersTurn, statusText, type GameState } from "./game-state.ts";
+import { boardFen, errorText, gameReducer, initialGameState, isPlayersTurn, statusText, type GameState } from "./game-state.ts";
 import { createStore } from "./store.ts";
 import { GameStrength, gameStrength } from "./Strength.tsx";
 import { TryToast } from "./TryToast.tsx";
@@ -138,7 +138,7 @@ export function AppView({ state, controller, color, strength, onColor, onStrengt
   const myTurn = isPlayersTurn(state);
   const playerColor = game?.playerColor ?? color;
   const botStrength = game ? gameStrength(game) : null;
-  const error = state.error;
+  const error = errorText(state);
 
   return (
     <div className="app">
@@ -158,7 +158,7 @@ export function AppView({ state, controller, color, strength, onColor, onStrengt
             <NewGameControls
               color={color}
               strength={strength}
-              busy={state.busy}
+              busy={state.busy || state.creating}
               onColor={onColor}
               onStrength={onStrength}
               onStart={() => void controller.newGame(color, strength)}
