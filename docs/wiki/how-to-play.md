@@ -28,6 +28,23 @@ sections:
       - { kind: file, path: apps/web/src/routing.ts }
       - { kind: requirement, id: NFR-14 }
       - { kind: requirement, id: FR-28 }
+affirmed:
+  by: "The owner"
+  at: "2026-12-08"
+  commit: "e35d5a8acc9c23365a02d69a5aa0b41e120b6ebb"
+  wording: "83f157ec"
+  fingerprints:
+    "file:apps/web/src/NewGameControls.tsx": "faf654a2404493a462fa50c673e5ad4f8cc746df"
+    "requirement:FR-1": "5fa7257c"
+    "file:apps/web/src/chess-rules.ts": "417e253a2462e42df4f6819d9eb3b4736a04a733"
+    "file:apps/web/src/headline.ts": "6147dec1590aafb15bcea1fadcdce87ae1b68da5"
+    "file:apps/web/src/BoardSide.tsx": "f2aaded576f6c2827da12e26b525f6f01253817e"
+    "requirement:FR-4": "20a19b7b"
+    "file:apps/web/src/GameActions.tsx": "1bb05ea7964c639409a622f23970cef2e8b08536"
+    "file:apps/server/src/outcome.ts": "9e828f0ac407503d22d830234242343ee2f2927e"
+    "file:apps/web/src/routing.ts": "6a2e241aa4fc5fd5abce98e97a7ebdfdb23dc39b"
+    "requirement:NFR-14": "cd174ff2"
+    "requirement:FR-28": "2ba65196"
 ---
 # How to play
 
