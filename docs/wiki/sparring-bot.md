@@ -22,6 +22,19 @@ sections:
     sources:
       - { kind: file, path: apps/web/src/Strength.tsx }
       - { kind: file, path: config/tutor.json, pointer: bot.weakening }
+affirmed:
+  by: "The owner"
+  at: "2026-12-08"
+  commit: "e35d5a8acc9c23365a02d69a5aa0b41e120b6ebb"
+  wording: "9c02c6a6"
+  fingerprints:
+    "requirement:FR-1": "5fa7257c"
+    "file:apps/web/src/Strength.tsx": "400e612da8a602473635e21af9a07118a79a59bd"
+    "file:docs/requirements.md": "90b8d0bd4db74d84cce044cb46d946cff7f9c92a"
+    "requirement:FR-2": "0610d8c3"
+    "requirement:FR-3": "b86e4810"
+    "file:config/tutor.json#bot.minGames": "f5ca38f7"
+    "file:config/tutor.json#bot.weakening": "8936fee7"
 ---
 # The sparring bot
 
