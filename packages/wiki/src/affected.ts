@@ -2,7 +2,7 @@
 import { DENIED, denialReason, denials, stillApplies, type Denial } from "./denied.ts";
 import { Refusal, WIKI, findPages, knownCommit, parsed, type CliEnv } from "./files.ts";
 import { gitRepo } from "./git.ts";
-import type { Page } from "./page.ts";
+import { promisesOf, type Page } from "./page.ts";
 import { REQUIREMENTS, fingerprintSource, glossaryEntry, pageSources, requirementText, sourceLabel, sourcePath } from "./sources.ts";
 import type { Deps } from "./types.ts";
 
@@ -43,7 +43,7 @@ export function affected(env: CliEnv, o: { from: string; promises: string; items
   for (const page of pages) {
     const { slug, path } = page;
     const changed = changedSources(page, from, to, deps);
-    const why = [...changed.values(), ...itemReasons(page, items), ...ids.filter((id) => page.meta.promises.includes(id)).map((id) => `work on ${id} was merged`)];
+    const why = [...changed.values(), ...itemReasons(page, items), ...ids.filter((id) => promisesOf(page).includes(id)).map((id) => `work on ${id} was merged`)];
     if (!why.length) continue;
     const denial = denied.findLast((d) => d.slug === slug);
     if (denial && !overtaken(denial, page, changed) && !answered(denial, ids) && stillApplies(denial, [page], items, to, deps)) {
@@ -54,15 +54,17 @@ export function affected(env: CliEnv, o: { from: string; promises: string; items
   }
 
   const requirements = repo.readFile(to, REQUIREMENTS) ?? "";
+  // A guide has no say in whether a promise needs a page.
+  const promisePages = pages.filter((p) => p.kind === "promise");
   for (const promise of ids) {
-    if (pages.some((p) => p.meta.promises.includes(promise))) continue;
+    if (promisePages.some((p) => p.meta.promises.includes(promise))) continue;
     const skip = (why: string) => result.skipped.push({ promise, why });
     const excluded = (glossaryEntry(promise, to, deps) as { excluded?: unknown } | undefined)?.excluded;
     const denial = denied.findLast((d) => d.promises.includes(promise));
     if (/^(?:BR|IR)-/.test(promise)) skip(`${promise} is background to the promises, not a promise`);
     else if (requirementText(requirements, promise) === null) skip(`${promise} isn't in ${REQUIREMENTS}`);
     else if (excluded !== undefined) skip(String(excluded));
-    else if (denial && !answered(denial, ids) && stillApplies(denial, pages, items, to, deps)) skip(denialReason(denial));
+    else if (denial && !answered(denial, ids) && stillApplies(denial, promisePages, items, to, deps)) skip(denialReason(denial));
     else result.create.push({ promise, why: `work on ${promise} was merged and no page covers it` });
   }
   env.log(JSON.stringify(result, null, 2));

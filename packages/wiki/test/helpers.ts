@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { onTestFinished } from "vitest";
-import { parsePage, type Page } from "../src/page.ts";
+import { parsePage, type Page, type PromisePage } from "../src/page.ts";
 import type { Deps, IssueResolver } from "../src/types.ts";
 import { wordingSha } from "../src/wording.ts";
 
@@ -22,9 +22,11 @@ export function stamp(text: string): string {
   return text.includes(UNSTAMPED) ? text.replace(UNSTAMPED, `wording: "${wordingSha(parse(text))}"`) : text;
 }
 
-/** A parsed page, agreed as it stands unless `text` was already stamped. */
-export function page(text: string): Page {
-  return parse(stamp(text));
+/** A parsed promise page, agreed as it stands unless `text` was already stamped. */
+export function page(text: string): PromisePage {
+  const p = parse(stamp(text));
+  if (p.kind !== "promise") throw new Error("not a promise page");
+  return p;
 }
 
 interface PageOptions {
@@ -33,11 +35,11 @@ interface PageOptions {
   affirmed?: { commit?: string; fingerprints: Record<string, string> } | null;
 }
 
-/** A page with one claim and one section, `strength`. */
-export function pageText(o: PageOptions = {}): string {
-  const sources = o.sources ?? ["{ kind: file, path: a.txt }"];
-  const a = o.affirmed === undefined ? { fingerprints: { "file:a.txt": "blob:a" } } : o.affirmed;
-  const agreement = a
+const sourceList = (o: PageOptions) => (o.sources ?? ["{ kind: file, path: a.txt }"]).join(", ");
+
+function agreement(o: PageOptions): string[] {
+  const a: PageOptions["affirmed"] = o.affirmed === undefined ? { fingerprints: { "file:a.txt": "blob:a" } } : o.affirmed;
+  return a
     ? [
         "affirmed:",
         "  by: Test Owner",
@@ -48,6 +50,10 @@ export function pageText(o: PageOptions = {}): string {
         ...Object.entries(a.fingerprints).map(([k, v]) => `    ${JSON.stringify(k)}: ${v}`),
       ]
     : [];
+}
+
+/** A promise page with one claim and one section, `strength`. */
+export function pageText(o: PageOptions = {}): string {
   return [
     "---",
     "title: The bot plays at your strength",
@@ -57,8 +63,8 @@ export function pageText(o: PageOptions = {}): string {
     "  - { text: It plays at your strength, evidence: strength }",
     "sections:",
     "  strength:",
-    `    sources: [${sources.join(", ")}]`,
-    ...agreement,
+    `    sources: [${sourceList(o)}]`,
+    ...agreement(o),
     "---",
     "# The bot plays at your strength",
     "",
@@ -68,6 +74,31 @@ export function pageText(o: PageOptions = {}): string {
     "<!-- section: strength -->",
     "",
     "Because.",
+    "",
+  ].join("\n");
+}
+
+/** A guide with one section, `start`. */
+export function guideText(o: PageOptions = {}): string {
+  return [
+    "---",
+    "kind: guide",
+    "title: How to play",
+    "topic: playing",
+    "order: 10",
+    "sections:",
+    "  start:",
+    `    sources: [${sourceList(o)}]`,
+    ...agreement(o),
+    "---",
+    "# How to play",
+    "",
+    "Start a game and move.",
+    "",
+    "## Start a game",
+    "<!-- section: start -->",
+    "",
+    "Press New game.",
     "",
   ].join("\n");
 }

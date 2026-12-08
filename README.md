@@ -19,4 +19,4 @@ cp .env.example .env   # add ANTHROPIC_API_KEY and LICHESS_TOKEN
 pnpm test
 ```
 
-The playable app is not built yet: see the board.
+Then start the app with `pnpm dev` and open the address it prints.

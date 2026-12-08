@@ -2,11 +2,12 @@
 import { contentProblems } from "./check.ts";
 import { Refusal, knownCommit, parsed, readDraft, writeOut, type CliEnv } from "./files.ts";
 import { gitRepo, type GitRepo } from "./git.ts";
-import type { Page, Source } from "./page.ts";
+import type { Page, PromisePage, Source } from "./page.ts";
 import { escape, renderBody, safeHref } from "./render.ts";
 import { shownSha } from "./shown.ts";
 import { fingerprintSource, sourceKey, sourceLabel, sourcePath, sourceText } from "./sources.ts";
 import { plainDate } from "./status.ts";
+import { topicTitle } from "./topics.ts";
 import type { Deps } from "./types.ts";
 import { wordingSha } from "./wording.ts";
 
@@ -45,7 +46,15 @@ function checkRepoUrl(arg: string): string {
   return url;
 }
 
-const STATES: Record<Page["meta"]["state"], string> = { kept: "Kept", "at-risk": "At risk", "not-yet": "Not yet" };
+const STATES: Record<PromisePage["meta"]["state"], string> = { kept: "Kept", "at-risk": "At risk", "not-yet": "Not yet" };
+const KINDS: Record<Page["kind"], string> = { promise: "a promise page", guide: "a guide" };
+
+/** What the owner agrees to besides the body. */
+function facts(page: Page): [name: string, value: string][] {
+  const title: [string, string] = ["Title", page.meta.title];
+  if (page.kind === "guide") return [title, ["Topic", topicTitle(page.meta.topic)]];
+  return [title, ["State", STATES[page.meta.state]], ["Promises", page.meta.promises.join(", ") || "none"]];
+}
 
 function html(page: Page, c: Context): string {
   const { meta } = page;
@@ -68,8 +77,8 @@ function html(page: Page, c: Context): string {
     parts.push(`<aside>\n<p class="label">No longer a source</p>\n<ul>${dropped.map((d) => `<li>${escape(d)}</li>`).join("\n")}</ul>\n</aside>`);
   }
 
-  const was = c.before?.meta;
-  const promises = (m: Page["meta"]) => m.promises.join(", ") || "none";
+  const was = new Map(c.before ? facts(c.before) : []);
+  const rekinded = c.before && c.before.kind !== page.kind ? note(`This was ${KINDS[c.before.kind]} and is now ${KINDS[page.kind]}`) : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -83,12 +92,10 @@ function html(page: Page, c: Context): string {
 <main>
 <header>
 <p><span class="badge">Proposed: not agreed yet</span>${c.before ? "" : ' <span class="badge">New page</span>'}</p>
-<p class="facts">${[
-    fact("Title", meta.title, was?.title),
-    fact("State", STATES[meta.state], was && STATES[was.state]),
-    fact("Promises", promises(meta), was && promises(was)),
-  ].join("<br>\n")}</p>
-${body.reordered ? note("The order of the sections changed") : ""}</header>
+<p class="facts">${facts(page)
+    .map(([name, value]) => fact(name, value, was.get(name)))
+    .join("<br>\n")}</p>
+${rekinded}${body.reordered ? note("The order of the sections changed") : ""}</header>
 ${parts.join("\n")}
 </main>
 </body>

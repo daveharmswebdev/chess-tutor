@@ -52,7 +52,7 @@ describe("bundle", () => {
     const t = tempRepo();
     const head = t.commit("2026-12-01", NO_PAGES);
     expect(run(t.root, ["bundle", "--out", "b.json"]).code).toBe(0);
-    expect(read(join(t.root, "b.json"))).toEqual({ schema_version: 1, commit: head, pages: [] });
+    expect(read(join(t.root, "b.json"))).toEqual({ schema_version: 1, commit: head, pages: [], topics: expect.any(Array), guides: [] });
   });
 
   it("writes every page at HEAD with its status, sorted, ignoring uncommitted edits", () => {

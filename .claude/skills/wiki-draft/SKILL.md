@@ -11,7 +11,9 @@ user-invocable: false
 The reader is a business owner who may read only the headline and the first paragraph. Use
 plain words: no code, no requirement IDs, no jargon in the prose.
 
-## A new page
+This page is about promise pages first; **a guide** (`kind: guide`) has its own section below.
+
+## A new promise page
 
 1. **Read the sources before writing a word:** the requirement and its glossary entry, the
    code or config that keeps it, and the issues, PRs and owner's words in your brief.
@@ -24,6 +26,20 @@ plain words: no code, no requirement IDs, no jargon in the prose.
 4. **Write the first paragraph** from the claims, then one section per claim, headed by it.
 5. Pick the `state` the evidence supports. Doubt means `at-risk`, not `kept`.
 6. Add the page to `docs/wiki/index.md`. Write no `affirmed` record.
+
+## A new guide
+
+A guide helps someone use the app. Its reader may never have seen it.
+
+1. **Read the code that puts it on the screen**, not only the requirement: a requirement may
+   not be built yet. Use the words the app uses, so the reader can find the button.
+2. **Describe only what works today.** Leave out what's planned.
+3. **The first paragraph is the short answer.** Then short sections with plain headings, in
+   the order the reader needs them; numbered steps for anything done in order.
+4. Choose sources narrowly, as above: the few files or values that would make the section
+   wrong if they changed.
+5. Link to another guide rather than repeat it. Guides don't go in `index.md`. Write no
+   `affirmed` record.
 
 ## Updating a page
 
