@@ -33,6 +33,23 @@ sections:
   not-found:
     sources:
       - { kind: file, path: apps/web/src/ConnectionNotice.tsx }
+affirmed:
+  by: "The owner"
+  at: "2026-12-08"
+  commit: "e35d5a8acc9c23365a02d69a5aa0b41e120b6ebb"
+  wording: "4f4ef032"
+  fingerprints:
+    "requirement:FR-7": "710b67ac"
+    "requirement:FR-12": "cd3bada3"
+    "requirement:NFR-9": "7bc85344"
+    "file:apps/server/src/budget.ts": "5fe26d74e8158296d8e805b829e92139759014b4"
+    "requirement:NFR-8": "a16fca38"
+    "file:apps/server/src/coaching.ts": "65976cea099d8df5294c621fb79bac0d83bb1912"
+    "file:apps/web/src/GameActions.tsx": "1bb05ea7964c639409a622f23970cef2e8b08536"
+    "file:apps/web/src/ConnectionNotice.tsx": "8f20d1fdd308fc5f594e442ea14145030f4d156d"
+    "requirement:NFR-14": "cd174ff2"
+    "file:apps/web/src/routing.ts": "6a2e241aa4fc5fd5abce98e97a7ebdfdb23dc39b"
+    "requirement:FR-28": "2ba65196"
 ---
 # Questions and problems
 
