@@ -23,6 +23,20 @@ sections:
     sources:
       - { kind: file, path: apps/server/src/outcome.ts }
       - { kind: file, path: apps/web/src/headline.ts }
+affirmed:
+  by: "The owner"
+  at: "2026-12-08"
+  commit: "e35d5a8acc9c23365a02d69a5aa0b41e120b6ebb"
+  wording: "48ef6793"
+  fingerprints:
+    "requirement:FR-6": "e5665cbf"
+    "requirement:FR-10": "280e37be"
+    "file:repertoire/london.pgn": "aab0f99bec649043453641c511c7d6b468b9d424"
+    "file:repertoire/kid.pgn": "92e2be115d545e09deb9a1a5947135a70c04c5de"
+    "file:apps/web/src/material.ts": "867fa6a9fdcb852b874775ff36260a9686a4a577"
+    "file:apps/web/src/move-notes.ts": "14a1446a87a67eee86ce2c461e5e415394ece627"
+    "file:apps/web/src/headline.ts": "6147dec1590aafb15bcea1fadcdce87ae1b68da5"
+    "file:apps/server/src/outcome.ts": "9e828f0ac407503d22d830234242343ee2f2927e"
 ---
 # Chess words
 
