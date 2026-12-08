@@ -14,7 +14,8 @@ import { parsePage } from "./page.ts";
 import { preview } from "./preview.ts";
 import { sourceKey } from "./sources.ts";
 import { statusOf } from "./status.ts";
-import type { Bundle, BundlePage } from "./types.ts";
+import { TOPICS } from "./topics.ts";
+import type { Bundle, BundleGuide, BundlePage } from "./types.ts";
 
 export type { CliEnv } from "./files.ts";
 
@@ -165,27 +166,34 @@ function bundle(env: CliEnv, out: string): number {
   const commit = repo.head();
   const { pages: paths, problems } = findPages(repo.list(commit, WIKI));
   const pages: BundlePage[] = [];
+  const guides: BundleGuide[] = [];
   for (const path of paths) {
     const r = parsePage(path, repo.readFile(commit, path) ?? "");
     if (!r.ok) {
       problems.push(...r.problems);
       continue;
     }
-    const { slug, meta, body } = r.page;
-    const { status, changed, unverified, freshness } = statusOf(r.page, commit, { repo, issues: env.issues });
+    const { page } = r;
+    const { slug, meta } = page;
+    const { status, changed, unverified, freshness } = statusOf(page, commit, { repo, issues: env.issues });
     problems.push(...unverified.map((key) => `${path}: source ${key} couldn't be verified`));
-    const { title, promises, state, affirmed } = meta;
     const sections = Object.fromEntries(Object.entries(meta.sections).map(([id, s]) => [id, [...new Set(s.sources.map(sourceKey))]]));
-    pages.push({ slug, path, title, promises, state, status, changed, freshness, affirmed: affirmed ?? null, sections, markdown: body });
+    const name = { slug, path, title: meta.title };
+    const rest = { status, changed, freshness, affirmed: meta.affirmed ?? null, sections, markdown: page.body };
+    if (page.kind === "guide") guides.push({ ...name, topic: page.meta.topic, order: page.meta.order, ...rest });
+    else pages.push({ ...name, promises: page.meta.promises, state: page.meta.state, ...rest });
   }
+  const topicOrder = (g: BundleGuide) => TOPICS.findIndex((t) => t.id === g.topic);
+  guides.sort((a, b) => topicOrder(a) - topicOrder(b) || a.order - b.order || (a.slug < b.slug ? -1 : 1));
   if (problems.length) {
     for (const p of problems) env.error(p);
     env.error("\nNo bundle written.");
     return 1;
   }
-  const result: Bundle = { schema_version: 1, commit, pages };
+  const result: Bundle = { schema_version: 1, commit, pages, topics: TOPICS, guides };
   writeOut(out, JSON.stringify(result, null, 2) + "\n");
-  env.log(`Wrote ${pages.length} page${pages.length === 1 ? "" : "s"} at ${commit.slice(0, 7)} to ${out}`);
+  const count = pages.length + guides.length;
+  env.log(`Wrote ${count} page${count === 1 ? "" : "s"} at ${commit.slice(0, 7)} to ${out}`);
   return 0;
 }
 

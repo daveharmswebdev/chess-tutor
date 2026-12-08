@@ -1,4 +1,5 @@
-import type { Page } from "./page.ts";
+import type { Guide, Page, PromisePage } from "./page.ts";
+import type { TopicId } from "./topics.ts";
 
 /** Reading this repository at a commit. Tests use a fake or a temporary repository. */
 export interface Repo {
@@ -41,12 +42,10 @@ export interface Status {
   freshness: string;
 }
 
-export interface BundlePage {
+interface BundleEntry {
   slug: string;
   path: string;
   title: string;
-  promises: string[];
-  state: Page["meta"]["state"];
   status: Status["status"];
   changed: Changed[];
   freshness: string;
@@ -60,8 +59,24 @@ export interface BundlePage {
   markdown: string;
 }
 
+/** A promise page. */
+export interface BundlePage extends BundleEntry {
+  promises: string[];
+  state: PromisePage["meta"]["state"];
+}
+
+export interface BundleGuide extends BundleEntry {
+  topic: TopicId;
+  order: Guide["meta"]["order"];
+}
+
 export interface Bundle {
   schema_version: 1;
   commit: string;
+  /** Promise pages only: the dashboard rejects the bundle if one has no state. */
   pages: BundlePage[];
+  /** Every topic, in the order readers see them, even one with no guides. */
+  topics: readonly { id: TopicId; title: string }[];
+  /** By topic, then order, then slug. */
+  guides: BundleGuide[];
 }

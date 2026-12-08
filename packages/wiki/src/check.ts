@@ -1,7 +1,7 @@
 // What a page must satisfy to be on main (ADR-008 §1, §2, §6). Being out of date is not a problem here:
 // a code merge makes pages out of date until the owner agrees again.
 import { scanBody } from "./body.ts";
-import type { Page, Source } from "./page.ts";
+import type { Guide, Page, PromisePage, Source } from "./page.ts";
 import { fingerprintSource, pageSources, sourceKey } from "./sources.ts";
 import type { Deps } from "./types.ts";
 import { wordingSha } from "./wording.ts";
@@ -16,8 +16,7 @@ export function contentProblems(page: Page, commit: string, deps: Deps): string[
   return [
     ...shape(page),
     ...scanBody(page.body).problems,
-    ...evidence(page),
-    ...promises(page, commit, deps),
+    ...(page.kind === "guide" ? [...headline(page), ...guideSections(page)] : [...evidence(page), ...promises(page, commit, deps)]),
     ...sources(page, commit, deps),
   ].map((p) => `${page.path}: ${p}`);
 }
@@ -29,7 +28,34 @@ function shape(page: Page): string[] {
   return [];
 }
 
-function evidence({ meta, headings }: Page): string[] {
+/** A guide's headline is its title. (A promise page's also gives the state.) */
+function headline({ meta, body }: Guide): string[] {
+  const found = /^#[ \t]+(.*)/.exec(body.trimStart())?.[1]?.replace(/[ \t]+#+[ \t]*$/, "").trim();
+  if (found === undefined || plain(found) === plain(meta.title)) return [];
+  return [`headline "${found}" must be the title, "${meta.title}"`];
+}
+
+/** A guide's sections are the same in the front matter and the body, once each, with something to read. */
+function guideSections({ meta, headings }: Guide): string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (const h of headings) {
+    if (h.id === null) {
+      problems.push(`heading "${h.title}" needs a <!-- section: id --> line right after it`);
+      continue;
+    }
+    if (seen.has(h.id)) problems.push(`section "${h.id}" is in the body more than once`);
+    else if (!Object.hasOwn(meta.sections, h.id)) problems.push(`section "${h.id}" (body) isn't in the front matter's sections`);
+    seen.add(h.id);
+    if (!h.hasText) problems.push(`section "${h.id}" has no text`);
+  }
+  for (const id of Object.keys(meta.sections)) {
+    if (!seen.has(id)) problems.push(`section "${id}" (front matter) has no heading in the body`);
+  }
+  return problems;
+}
+
+function evidence({ meta, headings }: PromisePage): string[] {
   const problems: string[] = [];
   const inBody = headings.flatMap((h) => h.id ?? []);
   const claimed = new Set(meta.claims.map((c) => c.evidence));
@@ -61,13 +87,13 @@ function evidence({ meta, headings }: Page): string[] {
   return problems;
 }
 
-/** For comparing a heading with its claim: spacing and one trailing full stop don't matter. */
+/** For comparing a heading with its claim, or a headline with its title: spacing and one trailing full stop don't matter. */
 function plain(s: string): string {
   return s.replace(/\s+/g, " ").trim().replace(/ ?\.$/, "");
 }
 
 /** Each promise must be a source too, or rewording it wouldn't make the page out of date. */
-function promises(page: Page, commit: string, deps: Deps): string[] {
+function promises(page: PromisePage, commit: string, deps: Deps): string[] {
   const keys = pageSources(page);
   return [...new Set(page.meta.promises)].flatMap((id) => {
     const source: Source = { kind: "requirement", id };

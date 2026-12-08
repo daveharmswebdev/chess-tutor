@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { Refusal, WIKI, readDraft, writeOut, type CliEnv } from "./files.ts";
 import { gitRepo } from "./git.ts";
-import { requirementId, text, type Page, type Source } from "./page.ts";
+import { promisesOf, requirementId, text, type Page, type Source } from "./page.ts";
 import { fingerprintSource, pageSources, sourceKey } from "./sources.ts";
 import { plainDate } from "./status.ts";
 import type { Deps } from "./types.ts";
@@ -65,8 +65,8 @@ export function deny(env: CliEnv, o: { page: string; by: string; at: string; rea
     const f = fingerprintSource(source, head, { repo, issues: env.issues });
     fingerprints[key] = f.result === "found" ? f.fingerprint : f.result === "missing" ? MISSING : UNVERIFIED;
   }
-  const { slug, meta } = page;
-  const denial: Denial = { slug, promises: meta.promises, by: o.by, at: o.at, reason: o.reason, cause: o.product ? "product" : "draft", fingerprints };
+  const { slug } = page;
+  const denial: Denial = { slug, promises: promisesOf(page), by: o.by, at: o.at, reason: o.reason, cause: o.product ? "product" : "draft", fingerprints };
   const denied = [...before, denial].sort((a, b) => a.at.localeCompare(b.at));
   writeOut(file, JSON.stringify({ denied }, null, 2) + "\n");
   env.log(`Recorded in ${DENIED}: ${slug} denied.`);
