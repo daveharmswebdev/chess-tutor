@@ -81,7 +81,7 @@ rubber-stamping starts.
   again and ask again. Never take a fresh `shown` for an answer already given.
 - **Amend:** send their words to wiki-agent as the next round, then steps 3 and 4 again.
   After three rounds on one page, leave it out and report it under **Needs you**.
-- **Deny:** ask one question: **is the draft wrong, or did the product break its promise?**
+- **Deny:** for a promise page, ask one question: **is the draft wrong, or did the product break its promise?** (A guide promises nothing, so never `--product`; just ask why.)
   Record the reason in the owner's words, then drop the draft:
   ```bash
   pnpm -s wiki:deny docs/wiki/<slug>.md --by "<owner>" --at <today> --reason "<their words>" [--product]

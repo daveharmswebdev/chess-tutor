@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted 2026-12-06, with the proposed defaults under "Open questions" |
+| Status | Accepted 2026-12-06, with the proposed defaults under "Open questions"; amended 2026-12-08 (guides) |
 | Date | 2026-12-06 |
 | Owner | Dave Harms |
 | Related | NFR-16 (client notes), NFR-18 (glossary), dashboard D-3; dashboard D-9 (to be added) |
@@ -84,6 +84,17 @@ It reuses the glossary's path (IR-10, dashboard #21):
 Drafts never reach `main`: they stay on a branch until the owner agrees. So everything in `docs/wiki/` on `main` was affirmed, and the mirror copies it without filtering.
 
 A cycle therefore merges twice. The code merge makes affected pages show "out of date"; the affirmed-pages merge a few minutes later makes them "current". The gap is shown honestly, not hidden.
+
+## Amendment, 2026-12-08: guides
+
+The owner asked for a more conventional wiki with the usual documentation: what the app is, how to play and so on (#143, #144, dashboard #78). So §1's "one page per promise" now applies to promise pages only, and the wiki has a second kind of page.
+
+- **Guides** are ordinary pages with short headings, grouped by topic (Getting started, Playing, Help). They come first in the wiki. Promise pages are unchanged, in their own section, "Our promises".
+- **A guide has no claims, promises or kept/at-risk state.** Its sections still name their sources, the owner still agrees to its wording, and it's still marked out of date when a source changes (§2 to §4).
+- **Guides appear only in the wiki**, not in the app.
+- **In the bundle** (§6), guides are a separate list. The website refuses a bundle in which a page has no state, so this keeps it working until it can show guides.
+
+The format is in `docs/wiki/README.md`.
 
 ## Consequences
 
