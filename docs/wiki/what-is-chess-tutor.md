@@ -20,6 +20,22 @@ sections:
     sources:
       - { kind: requirement, id: BR-5 }
       - { kind: requirement, id: NFR-11 }
+affirmed:
+  by: "The owner"
+  at: "2026-12-08"
+  commit: "e35d5a8acc9c23365a02d69a5aa0b41e120b6ebb"
+  wording: "25dd9261"
+  fingerprints:
+    "requirement:BR-1": "2ec63e6e"
+    "file:repertoire/london.pgn": "aab0f99bec649043453641c511c7d6b468b9d424"
+    "file:repertoire/kid.pgn": "92e2be115d545e09deb9a1a5947135a70c04c5de"
+    "requirement:FR-2": "0610d8c3"
+    "requirement:FR-7": "710b67ac"
+    "requirement:FR-8": "db98a78a"
+    "requirement:FR-10": "280e37be"
+    "requirement:NFR-8": "a16fca38"
+    "requirement:BR-5": "b24b58ab"
+    "requirement:NFR-11": "d623c9bb"
 ---
 # What is Chess Tutor?
 
